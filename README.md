@@ -1,6 +1,6 @@
 # Relay — Reliable Webhook Delivery Platform
 
-M2 menambahkan penerimaan event dan penyimpanan delivery untuk endpoint yang berlangganan. Worker hanya melayani pemeriksaan kesehatan. Pengiriman webhook belum aktif.
+M3 menambahkan worker dengan lease, riwayat percobaan, dan pemulihan pekerjaan kedaluwarsa. Pengiriman keluar tetap dinonaktifkan. Worker pada image Compose standar hanya melayani pemeriksaan kesehatan.
 
 ## Menjalankan Relay secara lokal
 
@@ -50,7 +50,7 @@ Kirim `Authorization: Bearer <token>` ke `http://127.0.0.1:8080`. Gunakan hanya 
 | GET | /v1/events/{id} | Metadata event tanpa payload |
 | GET | /v1/deliveries | Daftar delivery dengan filter opsional `state` dan `event_id` |
 | GET | /v1/deliveries/{id} | Metadata delivery |
-| GET | /v1/deliveries/{id}/attempts | Riwayat percobaan. Kosong untuk delivery baru di M2 |
+| GET | /v1/deliveries/{id}/attempts | Riwayat percobaan. Kosong sampai ada klaim |
 
 Untuk publish, kirim `Idempotency-Key` bersama JSON seperti `{"type":"order.created","data":{"order_id":"ord_123"}}`. Simpan kunci dan byte request untuk percobaan ulang. Kunci dan body yang sama mengembalikan ID dan jumlah delivery semula. Perubahan byte, termasuk spasi, menghasilkan 409 untuk kunci yang sama. Event tanpa endpoint yang cocok tetap mendapat 202 dengan `delivery_count: 0`.
 
@@ -66,6 +66,8 @@ Compose tidak memublikasikan PostgreSQL atau listener kesehatan. Di loopback set
 
 
 ## Verifikasi
+
+`make test-integration` menguji antrean M3 dengan PostgreSQL nyata dan transport simulasi di database sementara. Cara menyiapkan role worker saat upgrade tercantum di [runbook](docs/runbooks/OPERATIONS.md).
 
 ```sh
 docker build --target tools -t relay-tools:m0 .

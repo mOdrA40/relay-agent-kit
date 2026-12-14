@@ -12,10 +12,16 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := health.Run(ctx, os.Getenv("RELAY_METRICS_ADDR"), os.Args[1:])
+	args := os.Args[1:]
+	var err error
+	if len(args) == 1 && args[0] == "simulate" {
+		err = simulate(ctx)
+	} else {
+		err = health.Run(ctx, os.Getenv("RELAY_METRICS_ADDR"), args)
+	}
 	stop()
 	if err != nil {
-		slog.Error("worker health command failed")
+		slog.Error("worker command failed")
 		os.Exit(1)
 	}
 }

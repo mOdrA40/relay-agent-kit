@@ -53,7 +53,7 @@ func randomBytes() []byte {
 	return b[:]
 }
 
-func testDB(t *testing.T, ctx context.Context) (*pgxpool.Pool, string, string) {
+func testDB(t *testing.T, ctx context.Context) (*pgxpool.Pool, string, string, string) {
 	t.Helper()
 	const image = "postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35"
 	pg, err := postgres.Run(ctx, image, postgres.WithDatabase("relay"), postgres.WithPassword(hex.EncodeToString(randomBytes())), postgres.BasicWaitStrategies(),
@@ -77,7 +77,7 @@ func testDB(t *testing.T, ctx context.Context) (*pgxpool.Pool, string, string) {
 		u.User = url.UserPassword(role, pass)
 		return u.String()
 	}
-	admin, api := roleURL("relay_admin"), roleURL("relay_api")
+	admin, api, worker := roleURL("relay_admin"), roleURL("relay_api"), roleURL("relay_worker")
 	db := stdlib.OpenDBFromPool(pool)
 	defer func() { requireOK(t, db.Close()) }()
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files(), goose.WithLogger(goose.NopLogger()))
@@ -101,13 +101,13 @@ func testDB(t *testing.T, ctx context.Context) (*pgxpool.Pool, string, string) {
 	if strings.Contains(logs.String(), dsn) || !strings.Contains(logs.String(), "applied=1") || !strings.Contains(logs.String(), "applied=0") {
 		t.Fatal("unexpected migration log")
 	}
-	return pool, admin, api
+	return pool, admin, api, worker
 }
 
 func TestTenantAccess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	db, admin, api := testDB(t, ctx)
+	db, admin, api, _ := testDB(t, ctx)
 	master := base64.StdEncoding.EncodeToString(randomBytes())
 	t.Setenv("RELAY_MASTER_KEY_B64", master)
 	t.Setenv("RELAY_MASTER_KEY_ID", "test-1")

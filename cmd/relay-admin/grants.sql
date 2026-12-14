@@ -22,3 +22,14 @@ GRANT INSERT (tenant_id, event_id, endpoint_id),
 GRANT SELECT (id, tenant_id, delivery_id, attempt_no, started_at, finished_at,
               outcome, http_status, error_code, duration_ms)
       ON delivery_attempts TO relay_api;
+GRANT SELECT (version_id, is_applied) ON goose_db_version TO relay_worker;
+GRANT SELECT (id, tenant_id, enabled) ON endpoints TO relay_worker;
+GRANT SELECT (id, tenant_id, body) ON events TO relay_worker;
+GRANT SELECT (id, tenant_id, event_id, endpoint_id, state, attempt_count, max_attempts,
+              next_attempt_at, expires_at, lease_token, lease_expires_at),
+      UPDATE (state, attempt_count, next_attempt_at, lease_token, lease_expires_at,
+              last_error_code, terminal_at, updated_at) ON deliveries TO relay_worker;
+GRANT INSERT (tenant_id, delivery_id, attempt_no, lease_token),
+      SELECT (tenant_id, delivery_id, lease_token, attempt_no, outcome, started_at),
+      UPDATE (outcome, finished_at, http_status, error_code, duration_ms)
+      ON delivery_attempts TO relay_worker;

@@ -39,6 +39,11 @@ if dc run --rm --no-deps -T admin key create "$tenant" >/dev/null 2>&1; then
 fi
 test "$(dc exec -T postgres psql -XAt -U postgres -d relay -c 'SELECT count(*) FROM api_keys')" = 0
 COMPOSE_PROJECT_NAME="$project" COMPOSE_ENV_FILES=.env.example "${1:-make}" smoke
+test "$(dc exec -T postgres psql -XAt -U postgres -d relay -c "SELECT rolcanlogin FROM pg_roles WHERE rolname='relay_worker'")" = f
+if dc exec -T worker /bin/relay-worker simulate >/dev/null 2>&1; then
+  echo 'standard worker image unexpectedly enabled simulation' >&2
+  exit 1
+fi
 dc stop api worker
 for service in api worker; do
   test "$(docker inspect -f '{{.State.ExitCode}}:{{.Config.User}}' "$(dc ps -aq "$service")")" = '0:65532:65532'

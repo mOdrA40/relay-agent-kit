@@ -1,5 +1,12 @@
 # Verification strategy
 
+M3 exercises T04–T08 with PostgreSQL 18.7. Crash cases stop at the operation
+boundary and advance the lease on the disposable database. The worker-loop
+test observes committed attempt history from a separate connection before a
+simulated send returns, then verifies finalization while draining. Compose
+checks that the standard image rejects simulation and that its worker role
+cannot log in.
+
 `make test-integration` runs the tagged Testcontainers suite in cmd/relay-admin and a separate Compose smoke test. Testcontainers uses a loopback port with random credentials and explicit test cleanup. The Make target disables the Ryuk sidecar. Check for orphaned test containers if forcibly interrupted. Compose uses a separate tmpfs database and checks blank migration, role, repeat migration, health, unauthenticated API and shutdown. The Go tests cover a baseline upgrade, constraints, scoped credentials, encryption, rollback, disabled endpoints, pagination and concurrent admission. M2 covers T01–T03, the ingestion and read portions of T11, T16 and T17, and the migration paths in T21. Worker, replay, admission and backup/restore scenarios remain for later milestones.
 
 Unit tests are table-driven; inject clock/randomness and fake HTTP transport. Real PostgreSQL integration tests (Testcontainers) verify locking, constraints, transactions, migrations, and concurrent behavior. No mock DB substitutes. Use context deadlines and synchronization barriers rather than arbitrary sleeps; isolate DB per suite; clean containers. Test network via controlled fake resolver/dialer and local TLS fixture, never external services in CI.

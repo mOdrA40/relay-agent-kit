@@ -26,6 +26,7 @@ import (
 type eventFixture struct {
 	ctx          context.Context
 	db           *pgxpool.Pool
+	worker       *store.Store
 	handler      http.Handler
 	a, b, ka, kb string
 }
@@ -34,7 +35,7 @@ func newEventFixture(t *testing.T) *eventFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	t.Cleanup(cancel)
-	db, adminURL, apiURL := testDB(t, ctx)
+	db, adminURL, apiURL, workerURL := testDB(t, ctx)
 	admin, err := store.Open(ctx, adminURL, 5*time.Second, 2)
 	requireOK(t, err)
 	defer admin.Close()
@@ -53,6 +54,10 @@ func newEventFixture(t *testing.T) *eventFixture {
 	vault, err := webhook.NewVault(base64.StdEncoding.EncodeToString(randomBytes()), "test")
 	requireOK(t, err)
 	f := &eventFixture{ctx: ctx, db: db, handler: httpapi.New(store.New(pool), vault, 5*time.Second)}
+	workerPool, err := store.Open(ctx, workerURL, 5*time.Second, 16)
+	requireOK(t, err)
+	t.Cleanup(workerPool.Close)
+	f.worker = store.New(workerPool)
 	f.a, f.ka = create("A")
 	f.b, f.kb = create("B")
 	return f

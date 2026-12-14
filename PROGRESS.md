@@ -1,13 +1,13 @@
 # Implementation progress
 
-Status as of 2026-12-14: M2 verified locally. Event ingestion and delivery reads are available. Outbound delivery is pending.
+Status as of 2026-12-14: M3 verified locally. Queue processing is exercised with simulated transport. Outbound delivery is pending.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | M0 Foundation | PASS | Local Windows and Linux checks, PostgreSQL 18.7 Compose integration below |
 | M1 Persistence + tenants | PASS | Linux make check and PostgreSQL integration passed. Windows native race linker limitation below. |
 | M2 Ingestion + fan-out | PASS | Linux make check and PostgreSQL 18.7 integration passed |
-| M3 Delivery + recovery | Pending | M2 |
+| M3 Delivery + recovery | PASS | Linux make check, PostgreSQL 18.7 race suite and Compose passed |
 | M4 Secure outbound + signing | Pending | M3; real outbound remains disabled until M4 |
 | M5 Retry + replay + quotas | Pending | M4 |
 | M6 Observability + operational hardening | Pending | M5 |
@@ -53,3 +53,13 @@ Status as of 2026-12-14: M2 verified locally. Event ingestion and delivery reads
 - On Windows, go test -race -tags=integration -count=1 -timeout=3m ./cmd/relay-admin exited 0. The suite covers 50 concurrent identical publishes, byte mismatch, zero subscribers, disabled endpoints, shared tenant locking, rollback at commit, discarded response and same-key retry, metadata projections, pagination and tenant foreign keys. The commit failure is injected with a deferred trigger on disposable PostgreSQL. The lost response test simulates a failed write after independent verification of committed rows. It does not induce an ambiguous COMMIT connection failure.
 - go vet -tags=integration ./..., golangci-lint run --build-tags=integration ./..., and govulncheck -tags=integration ./... exited 0. No lint issues or vulnerabilities were reported. HTTP unit tests cover 256 KiB accepted and 256 KiB plus one byte rejected.
 - Linux make check on an exported source tree exited 0, including format, sqlc generation drift, vet/lint, unit/race, vulnerability scan, build and module verification. Windows mingw32-make test-integration exited 0, including PostgreSQL 18.7, blank Compose migration, repeat migration, unauthenticated API, health and shutdown. Remote GitHub Actions was not run. No remotes are configured. M3 follows on dev.
+
+### 2026-12-14 — M3 Durable worker and crash recovery
+
+- Continued on dev from dc4f5ee. Re-ran the M2 tagged PostgreSQL suite from a clean export with `go test -tags=integration -count=1 -timeout=3m ./cmd/relay-admin`, exit 0.
+- Added queue queries, generated sqlc, a scoped pgx store, a bounded worker and retry policy. Queue transitions use the existing schema without a new migration. The worker role is NOLOGIN in local Compose and receives only the columns needed by the queue. No dependency changes.
+- The claim transaction reserves the delivery and inserts its started attempt before returning work. Finalization checks DB time after obtaining the delivery lock. Reaping first handles expired leases and then overdue queued work in separate bounded selections. Retry uses bounded full jitter and the original attempt budget and lifetime.
+- Standard binaries have no sending transport and reject simulation. The integration-tagged worker can use an in-process synthetic 204 transport on disposable data. No external webhook requests. Drain stops new claims, gives in-flight work time to finish, and cancels cooperative operations once its deadline expires.
+- Tagged vet, lint, govulncheck and the tagged simulation build exited 0. Lint reported zero issues and govulncheck reported no vulnerabilities.
+- Linux `make check` from an isolated source export exited 0, including generation drift, format, vet/lint, unit/race, vulnerability scan, build and module verification. Windows `go test -race -tags=integration -count=1 -timeout=3m ./cmd/relay-admin` exited 0 (61.932s). It covered 10 simultaneous claimers, a locked row skipped during claim, rollback on claim commit failure, recovery of reserved and sent-but-unfinalized attempts, stable event ID and bytes, stale and foreign fencing, expiry, disabled endpoints and draining a committed attempt. Crash tests stop at operation boundaries and advance DB leases. They do not kill an OS process.
+- Windows `mingw32-make test-integration` exited 0. Compose verified migration, liveness, shutdown, a NOLOGIN worker role and rejection of simulation by the standard image. Remote GitHub Actions and production dispatch were not exercised. M4 is the next milestone on dev.

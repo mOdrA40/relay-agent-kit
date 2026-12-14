@@ -1,5 +1,32 @@
 # Operations runbook (implementation target)
 
+## M3 worker and local upgrade
+
+The standard Compose worker stays in health-only mode. M3 changes queries
+and role grants using the existing schema. A new volume provisions
+`relay_worker` with NOLOGIN. For an existing Compose volume that lacks this
+role, run the following once with the local DB administrator before rebuilding
+and restarting the stack. If the role already exists, check that it has NOLOGIN
+and the expected schema access.
+
+```sh
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d relay \
+  -c 'CREATE ROLE relay_worker NOLOGIN; GRANT CONNECT ON DATABASE relay TO relay_worker; GRANT USAGE ON SCHEMA public TO relay_worker;'
+docker compose build migrate
+docker compose run --rm migrate
+docker compose up -d --wait --wait-timeout 90 api worker
+```
+
+The tagged `integration` build provides `relay-worker simulate` for a
+disposable PostgreSQL database with an authorized test login. It records
+synthetic HTTP 204 outcomes and changes delivery state. Keep it away from
+databases with real events. The standard binary rejects this command.
+The worker uses 16 slots by default, a 30-second DB lease, and a 21-second
+drain deadline. Cancellation stops new claims and reaping. In-flight work
+may finish during drain. After the deadline, cooperative operations are
+cancelled and the reaper can recover unfinished claims as ambiguous.
+Duplicate attempts after ambiguous outcomes keep the same event ID and bytes.
+
 ## M1 local upgrade from an existing M0 volume
 
 Keep the original database and migration passwords. Back up the database.

@@ -1,0 +1,197 @@
+// Package worker runs the bounded delivery loop and lease reaper.
+package worker
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math/rand/v2"
+	"sync"
+	"time"
+
+	"relay.local/relay/internal/store"
+)
+
+type queue interface {
+	Claim(context.Context, int32, time.Duration) ([]store.Claim, error)
+	Dispatchable(context.Context, store.Claim, time.Duration) (enabled, valid bool, err error)
+	Finalize(context.Context, store.Claim, store.Result) (bool, error)
+	Reap(context.Context, int32, func(int32) time.Duration) (int, error)
+}
+
+// Transport must return promptly after cancellation. Use Claim.EventID as the
+// stable webhook identifier on every attempt.
+type Transport interface {
+	Send(context.Context, store.Claim) (status int, err error)
+}
+
+type TransportFunc func(context.Context, store.Claim) (int, error)
+
+func (f TransportFunc) Send(ctx context.Context, claim store.Claim) (int, error) {
+	return f(ctx, claim)
+}
+
+type Config struct {
+	Concurrency  int
+	Lease        time.Duration
+	PollInterval time.Duration
+	ReapInterval time.Duration
+	ReapBatch    int32
+	DBTimeout    time.Duration
+	SendTimeout  time.Duration
+	DrainTimeout time.Duration
+}
+
+func DefaultConfig() Config {
+	return Config{
+		Concurrency: 16, Lease: 30 * time.Second, PollInterval: 250 * time.Millisecond,
+		ReapInterval: time.Second, ReapBatch: 32, DBTimeout: 5 * time.Second,
+		SendTimeout: 10 * time.Second, DrainTimeout: 21 * time.Second,
+	}
+}
+
+const leaseMargin = time.Second
+
+var ErrDrainTimeout = errors.New("delivery drain timeout")
+
+type Worker struct {
+	queue     queue
+	transport Transport
+	cfg       Config
+	log       *slog.Logger
+}
+
+func New(q queue, transport Transport, cfg Config, logger *slog.Logger) (*Worker, error) {
+	if q == nil || transport == nil || logger == nil {
+		return nil, errors.New("worker dependencies are required")
+	}
+	if cfg.Concurrency < 1 || cfg.Concurrency > 128 || cfg.ReapBatch < 1 || cfg.ReapBatch > 100 ||
+		cfg.Lease <= 0 || cfg.Lease > time.Hour ||
+		cfg.PollInterval < time.Millisecond || cfg.PollInterval > time.Minute ||
+		cfg.ReapInterval < time.Millisecond || cfg.ReapInterval > time.Minute ||
+		cfg.DBTimeout <= 0 || cfg.DBTimeout > time.Minute ||
+		cfg.SendTimeout <= 0 || cfg.SendTimeout > time.Minute ||
+		cfg.DrainTimeout <= 0 || cfg.DrainTimeout > time.Minute ||
+		cfg.Lease <= cfg.SendTimeout+cfg.DBTimeout+leaseMargin {
+		return nil, errors.New("invalid worker configuration")
+	}
+	return &Worker{queue: q, transport: transport, cfg: cfg, log: logger}, nil
+}
+
+// Run starts one claim loop per execution slot plus a separate reaper. On
+// cancellation, claims and reaping stop first. In-flight work can use only the
+// configured drain period, after which Run cancels their context and joins
+// them. Transport and queue methods must honor cancellation. The owner can
+// close the pool after Run returns.
+func (w *Worker) Run(ctx context.Context) error {
+	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	var wg sync.WaitGroup
+	for range w.cfg.Concurrency {
+		wg.Go(func() { w.runSlot(ctx, work) })
+	}
+	wg.Go(func() { w.reap(ctx) })
+
+	<-ctx.Done()
+	drained := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(drained)
+	}()
+	timer := time.NewTimer(w.cfg.DrainTimeout)
+	defer timer.Stop()
+	select {
+	case <-drained:
+		return nil
+	case <-timer.C:
+		cancel()
+		<-drained
+		return ErrDrainTimeout
+	}
+}
+
+func (w *Worker) runSlot(claims, work context.Context) {
+	for claims.Err() == nil {
+		ctx, cancel := context.WithTimeout(claims, w.cfg.DBTimeout)
+		items, err := w.queue.Claim(ctx, 1, w.cfg.Lease)
+		cancel()
+		if err != nil && claims.Err() == nil {
+			w.log.Warn("delivery claim failed")
+		}
+		if err == nil && len(items) == 1 && w.process(work, items[0]) {
+			continue
+		}
+		interval := w.cfg.PollInterval
+		if !wait(claims, interval-interval/4+sample(interval/2)) {
+			return
+		}
+	}
+}
+
+func (w *Worker) process(work context.Context, claim store.Claim) bool {
+	ctx, cancel := context.WithTimeout(work, w.cfg.DBTimeout)
+	enabled, valid, err := w.queue.Dispatchable(ctx, claim, w.cfg.SendTimeout+w.cfg.DBTimeout+leaseMargin)
+	cancel()
+	if err != nil {
+		if work.Err() == nil {
+			w.log.Warn("delivery dispatch check failed")
+		}
+		return false
+	}
+	if !valid || work.Err() != nil {
+		return false
+	}
+	result := store.Result{Outcome: "cancelled", Code: "endpoint_disabled"}
+	if enabled {
+		ctx, cancel = context.WithTimeout(work, w.cfg.SendTimeout)
+		status, sendErr := w.transport.Send(ctx, claim)
+		cancel()
+		// Forced shutdown after Send starts leaves the outcome ambiguous.
+		// Leave the lease for the reaper to account for that attempt.
+		if work.Err() != nil {
+			return false
+		}
+		result = classify(status, sendErr)
+		if result.Outcome == "retryable" {
+			result.Delay = RetryDelay(claim.Attempt, sample)
+		}
+	}
+	ctx, cancel = context.WithTimeout(work, w.cfg.DBTimeout)
+	defer cancel()
+	ok, err := w.queue.Finalize(ctx, claim, result)
+	if err != nil && work.Err() == nil {
+		w.log.Warn("delivery finalize failed")
+	}
+	return err == nil && ok
+}
+
+func (w *Worker) reap(parent context.Context) {
+	for parent.Err() == nil {
+		ctx, cancel := context.WithTimeout(parent, w.cfg.DBTimeout)
+		_, err := w.queue.Reap(ctx, w.cfg.ReapBatch, func(attempt int32) time.Duration {
+			return RetryDelay(attempt, sample)
+		})
+		cancel()
+		if err != nil && parent.Err() == nil {
+			w.log.Warn("delivery reaper failed")
+		}
+		if !wait(parent, w.cfg.ReapInterval) {
+			return
+		}
+	}
+}
+
+func sample(maximum time.Duration) time.Duration {
+	return rand.N(maximum + 1)
+}
+
+func wait(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
