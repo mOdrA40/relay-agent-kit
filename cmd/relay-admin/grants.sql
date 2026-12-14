@@ -15,10 +15,17 @@ GRANT SELECT (id, tenant_id, signing_key_version),
 GRANT INSERT (tenant_id, idempotency_key, request_hash, event_type, body, initial_delivery_count),
       SELECT (id, tenant_id, idempotency_key, request_hash, event_type, occurred_at, created_at, initial_delivery_count)
       ON events TO relay_api;
-GRANT INSERT (tenant_id, event_id, endpoint_id),
+GRANT INSERT (tenant_id, event_id, endpoint_id, generation),
+      UPDATE (updated_at),
       SELECT (id, tenant_id, event_id, endpoint_id, generation, state, attempt_count,
               max_attempts, next_attempt_at, last_error_code, created_at, updated_at)
       ON deliveries TO relay_api;
+GRANT SELECT (tenant_id, source_delivery_id, idempotency_key, new_delivery_id),
+      INSERT (tenant_id, source_delivery_id, idempotency_key, new_delivery_id)
+      ON replay_requests TO relay_api;
+GRANT SELECT (tenant_id, minute_start, accepted_count),
+      INSERT (tenant_id, minute_start, accepted_count), UPDATE (accepted_count)
+      ON tenant_admission TO relay_api;
 GRANT SELECT (id, tenant_id, delivery_id, attempt_no, started_at, finished_at,
               outcome, http_status, error_code, duration_ms)
       ON delivery_attempts TO relay_api;

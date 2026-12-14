@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/webhook"
 	"relay.local/relay/internal/worker"
 )
 
@@ -22,8 +23,8 @@ func simulate(ctx context.Context) error {
 	if err := queue.Ready(ctx); err != nil {
 		return err
 	}
-	fake := worker.TransportFunc(func(context.Context, store.Claim) (int, error) {
-		return 204, nil
+	fake := worker.TransportFunc(func(context.Context, store.Claim) (webhook.Response, error) {
+		return webhook.Response{Status: 204}, nil
 	})
 	process, err := worker.New(queue, fake, worker.DefaultConfig(), slog.Default())
 	if err != nil {

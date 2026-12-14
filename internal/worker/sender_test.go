@@ -21,9 +21,9 @@ func (f signingReadFunc) SigningSnapshot(ctx context.Context, claim store.Claim,
 	return f(ctx, claim, remaining)
 }
 
-type signedSendFunc func(context.Context, string, string, []byte, []byte) (int, error)
+type signedSendFunc func(context.Context, string, string, []byte, []byte) (webhook.Response, error)
 
-func (f signedSendFunc) Send(ctx context.Context, url, id string, raw, secret []byte) (int, error) {
+func (f signedSendFunc) Send(ctx context.Context, url, id string, raw, secret []byte) (webhook.Response, error) {
 	return f(ctx, url, id, raw, secret)
 }
 
@@ -68,21 +68,21 @@ func TestSignedTransport(t *testing.T) {
 				return current, tc.readErr
 			})
 			calls := 0
-			sender := signedSendFunc(func(_ context.Context, url, id string, raw, secret []byte) (int, error) {
+			sender := signedSendFunc(func(_ context.Context, url, id string, raw, secret []byte) (webhook.Response, error) {
 				calls++
 				if url != target || id != c.EventID.String() || !bytes.Equal(raw, c.Body) || !bytes.Equal(secret, want) {
 					t.Fatal("incorrect signed transport input")
 				}
-				return 204, nil
+				return webhook.Response{Status: 204}, nil
 			})
 			status, err := NewSignedTransport(read, vault, sender, cfg).Send(t.Context(), c)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatal("unexpected result")
 			}
-			if tc.wantErr != nil && (calls != 0 || status != 0) {
+			if tc.wantErr != nil && (calls != 0 || status != (webhook.Response{})) {
 				t.Fatal("unsafe claim reached sender")
 			}
-			if tc.wantErr == nil && (calls != 1 || status != 204) {
+			if tc.wantErr == nil && (calls != 1 || status.Status != 204) {
 				t.Fatal("valid claim was not sent once")
 			}
 		})
@@ -112,11 +112,11 @@ func TestDispatchRedactsErrorsAndLeavesUnavailableClaims(t *testing.T) {
 				return false, errors.New(private)
 			},
 		}
-		w := testWorker(t, DefaultConfig(), q, func(context.Context, store.Claim) (int, error) {
+		w := testWorker(t, DefaultConfig(), q, func(context.Context, store.Claim) (webhook.Response, error) {
 			if lookupLost {
-				return 0, store.ErrDispatchUnavailable
+				return webhook.Response{}, store.ErrDispatchUnavailable
 			}
-			return 0, errors.New(private)
+			return webhook.Response{}, errors.New(private)
 		}, &logs)
 		w.process(t.Context(), store.Claim{Body: []byte(private)})
 		if strings.Contains(logs.String(), private) {

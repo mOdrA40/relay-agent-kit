@@ -1,6 +1,6 @@
 # Relay — Reliable Webhook Delivery Platform
 
-M4 menambahkan pengiriman HTTPS yang ditandatangani dan memvalidasi alamat tujuan setiap percobaan. Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Gunakan perintah worker `dispatch` hanya di lingkungan yang menerapkan pembatasan egress sesuai [runbook](docs/runbooks/OPERATIONS.md).
+M5 menambahkan replay delivery mati, kuota per tenant, dan dukungan `Retry-After` dari penerima. Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Gunakan perintah worker `dispatch` hanya di lingkungan yang menerapkan pembatasan egress sesuai [runbook](docs/runbooks/OPERATIONS.md).
 
 ## Menjalankan Relay secara lokal
 
@@ -51,6 +51,9 @@ Kirim `Authorization: Bearer <token>` ke `http://127.0.0.1:8080`. Gunakan hanya 
 | GET | /v1/deliveries | Daftar delivery dengan filter opsional `state` dan `event_id` |
 | GET | /v1/deliveries/{id} | Metadata delivery |
 | GET | /v1/deliveries/{id}/attempts | Riwayat percobaan. Kosong sampai ada klaim |
+| POST | /v1/deliveries/{id}/replay | 202 untuk generasi baru dari delivery mati terbaru pada endpoint aktif |
+
+Gunakan `GET /v1/deliveries?state=dead` untuk menemukan pekerjaan mati. Kirim `Idempotency-Key` dan body kosong atau `{}` saat meminta replay. Replay mempertahankan ID event dan riwayat generasi lama. Kuota bersama mencakup 1.000 publish atau replay baru per menit UTC dan 10.000 delivery aktif per tenant. HTTP 429 karena batas per menit menyertakan `Retry-After`.
 
 Untuk publish, kirim `Idempotency-Key` bersama JSON seperti `{"type":"order.created","data":{"order_id":"ord_123"}}`. Simpan kunci dan byte request untuk percobaan ulang. Kunci dan body yang sama mengembalikan ID dan jumlah delivery semula. Perubahan byte, termasuk spasi, menghasilkan 409 untuk kunci yang sama. Event tanpa endpoint yang cocok tetap mendapat 202 dengan `delivery_count: 0`.
 
@@ -62,7 +65,7 @@ Contoh body POST dengan `Content-Type: application/json`. Ganti host dengan doma
 
 API hanya menerima HTTPS port 443 sebagai tujuan. Maksimal 50 tipe unik per endpoint dan 100 endpoint aktif per tenant. URL bersifat permanen. Untuk menggantinya, daftarkan endpoint baru lalu nonaktifkan yang lama. Simpan `signing_secret` dari respons 201. Jangan meletakkan kredensial di URL karena metadata URL bisa dibaca kembali oleh tenant.
 
-Compose tidak memublikasikan PostgreSQL atau listener kesehatan. Di loopback setiap container, `/healthz` menandakan proses hidup. `/readyz` pada API memeriksa DB dan migrasi M2, sedangkan worker tetap 503. Hentikan stack dengan `docker compose down`. Pertahankan `.env`, master key, dan volume database untuk penggunaan berikutnya.
+Compose tidak memublikasikan PostgreSQL atau listener kesehatan. Di loopback setiap container, `/healthz` menandakan proses hidup. `/readyz` pada API memeriksa DB dan migrasi M5, sedangkan worker lokal tetap 503. Hentikan stack dengan `docker compose down`. Pertahankan `.env`, master key, dan volume database untuk penggunaan berikutnya.
 
 
 ## Verifikasi

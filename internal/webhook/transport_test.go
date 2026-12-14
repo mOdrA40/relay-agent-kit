@@ -28,6 +28,67 @@ const (
 	testURL   = "https://" + testHost + "/hook?key=private"
 )
 
+func TestRetryAfter(t *testing.T) {
+	now := time.Date(2026, time.December, 14, 10, 0, 0, 250000000, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		values []string
+		want   time.Duration
+	}{
+		{name: "missing"},
+		{name: "duplicates", values: []string{"10", "20"}},
+		{name: "list", values: []string{"10, 20"}},
+		{name: "negative", values: []string{"-20"}},
+		{name: "plus", values: []string{"+20"}},
+		{name: "decimal", values: []string{"10.5"}},
+		{name: "invalid after large prefix", values: []string{"9999999999999999999999bad"}},
+		{name: "overflow capped", values: []string{"9999999999999999999999"}, want: 24 * time.Hour},
+		{name: "whitespace and leading zeroes", values: []string{"\t0013 "}, want: 13 * time.Second},
+		{name: "zero", values: []string{"0"}},
+		{name: "date", values: []string{now.Add(5 * time.Second).Format(http.TimeFormat)}, want: 4750 * time.Millisecond},
+		{name: "obsolete date", values: []string{now.Add(5 * time.Second).Format(time.ANSIC)}, want: 4750 * time.Millisecond},
+		{name: "past", values: []string{now.Add(-time.Minute).Format(http.TimeFormat)}},
+		{name: "far date capped", values: []string{now.Add(48 * time.Hour).Format(http.TimeFormat)}, want: 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := retryAfter(tc.values, now); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSendReturnsOnlyBoundedRetryMetadata(t *testing.T) {
+	now := time.Date(2026, time.December, 14, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		status int
+		value  string
+		want   time.Duration
+	}{
+		{http.StatusTooManyRequests, "45", 45 * time.Second},
+		{http.StatusServiceUnavailable, now.Add(20 * time.Second).Format(http.TimeFormat), 20 * time.Second},
+		{http.StatusInternalServerError, "45", 0},
+		{http.StatusServiceUnavailable, "opaque fixture data", 0},
+	} {
+		server, roots := fixtureTLS(t, testHost, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", tc.value)
+			w.WriteHeader(tc.status)
+		})
+		sender := newTestSender(t)
+		sender.roots = roots
+		sender.now = func() time.Time { return now }
+		sender.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("1.1.1.1")}, nil
+		}
+		var dials atomic.Int32
+		dialFixture(t, sender, server, &dials)
+		got, err := sender.Send(t.Context(), testURL, testEvent, []byte("{}"), make([]byte, 32))
+		if err != nil || got != (Response{Status: tc.status, RetryAfter: tc.want}) || dials.Load() != 1 {
+			t.Fatalf("unexpected metadata for status %d", tc.status)
+		}
+	}
+}
+
 func newTestSender(t *testing.T, denied ...netip.Prefix) *Sender {
 	t.Helper()
 	sender, err := NewSender(denied)
@@ -64,7 +125,7 @@ func TestDialRejectsProhibitedAnswers(t *testing.T) {
 				t.Error("prohibited DNS answers proceeded to dial")
 				return nil, errors.New("unexpected dial")
 			}
-			if status, err := sender.Send(t.Context(), testURL, testEvent, []byte("{}"), make([]byte, 32)); status != 0 || !errors.Is(err, ErrDestination) {
+			if status, err := sender.Send(t.Context(), testURL, testEvent, []byte("{}"), make([]byte, 32)); status != (Response{}) || !errors.Is(err, ErrDestination) {
 				t.Fatal("expected destination rejection")
 			}
 		})
@@ -182,7 +243,7 @@ func TestSendUsesOriginalTLSHostAndFreshPinnedSocket(t *testing.T) {
 	}
 	dialFixture(t, sender, server, &dials)
 	for range 2 {
-		if status, err := sender.Send(t.Context(), testURL, testEvent, body, secret); status != 307 || err != nil {
+		if status, err := sender.Send(t.Context(), testURL, testEvent, body, secret); status.Status != 307 || err != nil {
 			t.Fatal("redirect must return its own status")
 		}
 	}
@@ -203,7 +264,7 @@ func TestSendSanitizesTransportError(t *testing.T) {
 		return nil, errors.New("sensitive dial details: " + testURL)
 	}
 	status, err := sender.Send(t.Context(), testURL, testEvent, []byte("{}"), make([]byte, 32))
-	if status != 0 || err != errSend || errors.Unwrap(err) != nil {
+	if status != (Response{}) || err != errSend || errors.Unwrap(err) != nil {
 		t.Fatal("transport did not return a sanitized standalone error")
 	}
 }
@@ -217,7 +278,7 @@ func TestSendRejectsTLSNameMismatch(t *testing.T) {
 	}
 	var dials atomic.Int32
 	dialFixture(t, sender, server, &dials)
-	if status, err := sender.Send(t.Context(), testURL, testEvent, []byte("{}"), make([]byte, 32)); status != 0 || err != ErrDestination {
+	if status, err := sender.Send(t.Context(), testURL, testEvent, []byte("{}"), make([]byte, 32)); status != (Response{}) || err != ErrDestination {
 		t.Fatal("TLS mismatch must produce a sanitized rejection")
 	}
 }
@@ -249,7 +310,7 @@ func TestSendLimitsResponseBody(t *testing.T) {
 	defer cancel()
 	go func() {
 		defer close(done)
-		if status, err := sender.Send(ctx, testURL, testEvent, []byte("{}"), make([]byte, 32)); status != 202 || err != nil {
+		if status, err := sender.Send(ctx, testURL, testEvent, []byte("{}"), make([]byte, 32)); status.Status != 202 || err != nil {
 			t.Error("expected accepted response")
 		}
 	}()

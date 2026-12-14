@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/webhook"
 )
 
 type queue interface {
@@ -22,12 +23,12 @@ type queue interface {
 // Transport must return promptly after cancellation. Use Claim.EventID as the
 // stable webhook identifier on every attempt.
 type Transport interface {
-	Send(context.Context, store.Claim) (status int, err error)
+	Send(context.Context, store.Claim) (webhook.Response, error)
 }
 
-type TransportFunc func(context.Context, store.Claim) (int, error)
+type TransportFunc func(context.Context, store.Claim) (webhook.Response, error)
 
-func (f TransportFunc) Send(ctx context.Context, claim store.Claim) (int, error) {
+func (f TransportFunc) Send(ctx context.Context, claim store.Claim) (webhook.Response, error) {
 	return f(ctx, claim)
 }
 
@@ -144,17 +145,14 @@ func (w *Worker) process(work context.Context, claim store.Claim) bool {
 	result := store.Result{Outcome: "cancelled", Code: "endpoint_disabled"}
 	if enabled {
 		ctx, cancel = context.WithTimeout(work, w.cfg.SendTimeout)
-		status, sendErr := w.transport.Send(ctx, claim)
+		response, sendErr := w.transport.Send(ctx, claim)
 		cancel()
 		// Let the reaper account for an interrupted send or a claim that
 		// lost eligibility between the first check and the signing read.
 		if work.Err() != nil || errors.Is(sendErr, store.ErrDispatchUnavailable) {
 			return false
 		}
-		result = classify(status, sendErr)
-		if result.Outcome == "retryable" {
-			result.Delay = RetryDelay(claim.Attempt, sample)
-		}
+		result = attemptResult(claim.Attempt, response, sendErr, sample)
 	}
 	ctx, cancel = context.WithTimeout(work, w.cfg.DBTimeout)
 	defer cancel()

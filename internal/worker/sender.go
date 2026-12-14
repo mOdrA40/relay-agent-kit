@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/webhook"
 )
 
 type snapshotReader interface {
@@ -15,7 +16,7 @@ type snapshotReader interface {
 }
 
 type signedSender interface {
-	Send(context.Context, string, string, []byte, []byte) (int, error)
+	Send(context.Context, string, string, []byte, []byte) (webhook.Response, error)
 }
 
 type signingVault interface {
@@ -29,18 +30,18 @@ var errSigningKey = errors.New("signing key unavailable")
 // before sending. A rotation after this read can leave an attempt on the old key.
 func NewSignedTransport(read snapshotReader, vault signingVault, sender signedSender, cfg Config) Transport {
 	margin := cfg.SendTimeout + cfg.DBTimeout + leaseMargin
-	return TransportFunc(func(ctx context.Context, claim store.Claim) (int, error) {
+	return TransportFunc(func(ctx context.Context, claim store.Claim) (webhook.Response, error) {
 		snapshot, err := read.SigningSnapshot(ctx, claim, margin)
 		if err != nil {
-			return 0, err
+			return webhook.Response{}, err
 		}
 		secret := snapshot.Secret
 		if secret.MasterKeyID != vault.KeyID() {
-			return 0, errSigningKey
+			return webhook.Response{}, errSigningKey
 		}
 		plain, err := vault.Open(claim.TenantID, claim.EndpointID, secret.Version, secret.Nonce, secret.Ciphertext)
 		if err != nil {
-			return 0, errSigningKey
+			return webhook.Response{}, errSigningKey
 		}
 		defer clear(plain)
 		return sender.Send(ctx, snapshot.URL, claim.EventID.String(), claim.Body, plain)

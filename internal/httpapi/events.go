@@ -21,9 +21,17 @@ func validKey(key string) bool {
 	return true
 }
 
-func (a *api) publish(w http.ResponseWriter, r *http.Request) {
-	keys := r.Header.Values("Idempotency-Key")
+func idempotencyKey(h http.Header) (string, bool) {
+	keys := h.Values("Idempotency-Key")
 	if len(keys) != 1 || !validKey(keys[0]) {
+		return "", false
+	}
+	return keys[0], true
+}
+
+func (a *api) publish(w http.ResponseWriter, r *http.Request) {
+	key, ok := idempotencyKey(r.Header)
+	if !ok {
 		problem(w, 400, "invalid_idempotency_key")
 		return
 	}
@@ -40,7 +48,7 @@ func (a *api) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Keep data as JSON bytes so large integers never round through float64.
-	accepted, err := a.events.Publish(r.Context(), tenant(r), keys[0], in.Type, raw, in.Data)
+	accepted, err := a.events.Publish(r.Context(), tenant(r), key, in.Type, raw, in.Data)
 	if err != nil {
 		storeProblem(w, err)
 		return

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/webhook"
 	"relay.local/relay/internal/worker"
 )
 
@@ -21,13 +22,13 @@ func TestWorkerDrainsCommittedAttempt(t *testing.T) {
 	defer cancel()
 	sent := make(chan store.Claim, 1)
 	release := make(chan struct{})
-	fake := worker.TransportFunc(func(ctx context.Context, claim store.Claim) (int, error) {
+	fake := worker.TransportFunc(func(ctx context.Context, claim store.Claim) (webhook.Response, error) {
 		sent <- claim
 		select {
 		case <-release:
-			return 204, nil
+			return webhook.Response{Status: 204}, nil
 		case <-ctx.Done():
-			return 0, ctx.Err()
+			return webhook.Response{}, ctx.Err()
 		}
 	})
 	cfg := worker.DefaultConfig()

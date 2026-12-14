@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/webhook"
 )
 
 type testQueue struct {
@@ -84,12 +85,12 @@ func TestDispatchGuards(t *testing.T) {
 					return true, nil
 				},
 			}
-			w := testWorker(t, cfg, q, func(ctx context.Context, _ store.Claim) (int, error) {
+			w := testWorker(t, cfg, q, func(ctx context.Context, _ store.Claim) (webhook.Response, error) {
 				if _, ok := ctx.Deadline(); !ok {
 					t.Fatal("unbounded send")
 				}
 				sent = true
-				return 204, nil
+				return webhook.Response{Status: 204}, nil
 			}, &logs)
 			done := w.process(t.Context(), store.Claim{})
 			if sent != (tc.want == "success") || outcome != tc.want || done != (tc.want != "") {
@@ -116,9 +117,9 @@ func TestFinalizeFailureIsNotRetried(t *testing.T) {
 			return false, errors.New("commit unavailable")
 		},
 	}
-	w := testWorker(t, DefaultConfig(), q, func(context.Context, store.Claim) (int, error) {
+	w := testWorker(t, DefaultConfig(), q, func(context.Context, store.Claim) (webhook.Response, error) {
 		sends++
-		return 503, nil
+		return webhook.Response{Status: 503}, nil
 	}, io.Discard)
 	if w.process(t.Context(), store.Claim{Attempt: 1}) || sends != 1 || finishes != 1 {
 		t.Fatalf("unexpected attempts: sends=%d finishes=%d", sends, finishes)
@@ -166,13 +167,13 @@ func TestWorkerRunsOnlyFreeSlotsAndDrains(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	w := testWorker(t, cfg, q, func(ctx context.Context, claim store.Claim) (int, error) {
+	w := testWorker(t, cfg, q, func(ctx context.Context, claim store.Claim) (webhook.Response, error) {
 		entered <- claim
 		select {
 		case <-release:
-			return 204, nil
+			return webhook.Response{Status: 204}, nil
 		case <-ctx.Done():
-			return 0, ctx.Err()
+			return webhook.Response{}, ctx.Err()
 		}
 	}, io.Discard)
 	done := make(chan error, 1)
@@ -209,10 +210,10 @@ func TestWorkerCancelsBlockedSendAtDrainDeadline(t *testing.T) {
 			return true, nil
 		},
 	}
-	w := testWorker(t, cfg, q, func(ctx context.Context, _ store.Claim) (int, error) {
+	w := testWorker(t, cfg, q, func(ctx context.Context, _ store.Claim) (webhook.Response, error) {
 		began <- struct{}{}
 		<-ctx.Done()
-		return 0, ctx.Err()
+		return webhook.Response{}, ctx.Err()
 	}, io.Discard)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -231,7 +232,9 @@ func TestWorkerCancelsBlockedSendAtDrainDeadline(t *testing.T) {
 func TestRejectInvalidConfig(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Lease = cfg.SendTimeout + cfg.DBTimeout + leaseMargin
-	transport := TransportFunc(func(context.Context, store.Claim) (int, error) { return 204, nil })
+	transport := TransportFunc(func(context.Context, store.Claim) (webhook.Response, error) {
+		return webhook.Response{Status: 204}, nil
+	})
 	if _, err := New(testQueue{}, transport, cfg, slog.Default()); err == nil {
 		t.Fatal("accepted invalid lease")
 	}

@@ -103,25 +103,30 @@ func (s *Sender) dialPinned(ctx context.Context, expected, network, address stri
 	return conn, nil
 }
 
-// Send issues one signed HTTPS request. Only status and sanitized errors
-// cross the transport boundary. Body bytes are sent exactly as stored.
-func (s *Sender) Send(parent context.Context, rawURL, eventID string, body, secret []byte) (int, error) {
+// Response contains only safe, bounded transport metadata.
+type Response struct {
+	Status     int
+	RetryAfter time.Duration
+}
+
+// Send issues one signed HTTPS request. Body bytes are sent exactly as stored.
+func (s *Sender) Send(parent context.Context, rawURL, eventID string, body, secret []byte) (Response, error) {
 	if ValidateURL(rawURL) != nil {
-		return 0, ErrDestination
+		return Response{}, ErrDestination
 	}
 	if len(secret) != 32 {
-		return 0, ErrDestination
+		return Response{}, ErrDestination
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return 0, ErrDestination
+		return Response{}, ErrDestination
 	}
 	host := u.Hostname()
 	ctx, cancel := context.WithTimeout(parent, attemptTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(body))
 	if err != nil {
-		return 0, ErrDestination
+		return Response{}, ErrDestination
 	}
 	unix := s.now().Unix()
 	req.Header.Set("Content-Type", "application/json")
@@ -154,13 +159,45 @@ func (s *Sender) Send(parent context.Context, rawURL, eventID string, body, secr
 		var header tls.RecordHeaderError
 		var alert tls.AlertError
 		if errors.Is(err, ErrDestination) || errors.As(err, &cert) || errors.As(err, &header) || errors.As(err, &alert) {
-			return 0, ErrDestination
+			return Response{}, ErrDestination
 		}
-		return 0, errSend
+		return Response{}, errSend
 	}
 	defer func() { _ = resp.Body.Close() }()
+	result := Response{Status: resp.StatusCode}
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		result.RetryAfter = retryAfter(resp.Header.Values("Retry-After"), s.now())
+	}
 	// The response status already establishes the outcome. A delayed or
 	// truncated body cannot turn an acknowledged response into a retry.
 	_, _ = io.CopyN(io.Discard, resp.Body, responseLimit)
-	return resp.StatusCode, nil
+	return result, nil
+}
+
+// retryAfter parses the single field value before discarding the headers.
+// Zero also represents a missing, invalid, or already elapsed minimum.
+func retryAfter(values []string, now time.Time) time.Duration {
+	const limit = 24 * time.Hour
+	if len(values) != 1 {
+		return 0
+	}
+	value := strings.Trim(values[0], " \t")
+	if value == "" {
+		return 0
+	}
+	var seconds time.Duration
+	for i := range len(value) {
+		digit := value[i]
+		if digit < '0' || digit > '9' {
+			date, err := http.ParseTime(value)
+			if err != nil {
+				return 0
+			}
+			return min(max(date.Sub(now), 0), limit)
+		}
+		// Clamp before accumulating more digits. Continue validating the
+		// full field so a long decimal prefix cannot hide invalid bytes.
+		seconds = min(seconds*10+time.Duration(digit-'0'), limit/time.Second)
+	}
+	return seconds * time.Second
 }

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"errors"
+	"net/http"
 	"time"
 
 	"relay.local/relay/internal/store"
@@ -19,8 +20,20 @@ func RetryDelay(attempt int32, sample func(time.Duration) time.Duration) time.Du
 	return min(max(sample(limit), time.Second), limit)
 }
 
+// attemptResult combines jitter and the receiver's minimum. Finalization applies
+// the delay using PostgreSQL time and stops if the delivery budget has expired.
+func attemptResult(attempt int32, response webhook.Response, err error, draw func(time.Duration) time.Duration) store.Result {
+	result := classify(response.Status, err)
+	if result.Outcome == "retryable" {
+		result.Delay = RetryDelay(attempt, draw)
+		if err == nil && (response.Status == http.StatusTooManyRequests || response.Status == http.StatusServiceUnavailable) {
+			result.Delay = max(result.Delay, min(response.RetryAfter, 24*time.Hour))
+		}
+	}
+	return result
+}
+
 // classify bounds the public audit fields independently of transport errors.
-// Retry-After handling is scheduled for M5.
 func classify(status int, err error) store.Result {
 	switch {
 	case errors.Is(err, webhook.ErrDestination):

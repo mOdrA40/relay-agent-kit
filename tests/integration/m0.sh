@@ -22,7 +22,7 @@ dc up -d --wait --wait-timeout 90 api worker
 dc run --rm --no-deps migrate
 result=$(dc exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U postgres -d relay -c "
   SELECT count(*) FROM goose_db_version
-  WHERE version_id=3 AND is_applied AND current_setting('server_version_num')::int / 10000=18
+  WHERE version_id=4 AND is_applied AND current_setting('server_version_num')::int / 10000=18
     AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname='relay_migrate')
     AND (SELECT tableowner FROM pg_tables WHERE schemaname='public' AND tablename='goose_db_version')='relay_migrate';")
 test "$result" = 1

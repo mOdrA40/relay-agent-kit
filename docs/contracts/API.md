@@ -24,6 +24,8 @@ Event publish body: `{"type":"order.created","data":{"order_id":"ord_123"}}`. Ty
 
 Replay requires empty body or `{}` only (reject other fields); key scope as above; response `{"delivery_id":"...","event_id":"...","generation":1}`. Identical replay key returns original result even after generation changes; new key on no-longer-latest source returns 409. Replay preserves webhook ID (receiver might deduplicate); a new business action requires a new event. No replay of succeeded/cancelled/in-flight. Disabled endpoint => 409.
 
+Use `GET /v1/deliveries?state=dead` to page through dead deliveries. New events and replays share the tenant's admission counter, including events with zero subscribers. A matching idempotent retry bypasses admission. The codes `event_rate_limit` and `active_delivery_limit` distinguish the two 429 responses. The minute quota includes `Retry-After` rounded up to a whole second. The active delivery quota has no fixed reset time.
+
 List shape `{ "items": [...], "next_cursor": "opaque-or-null" }`; default 50, max 100. Keyset order created_at DESC, id DESC; attempt list uses attempt_no DESC. Validate cursor and bind it to filter context; never trust cursor as tenant authority. Invalid cursor/filter => 400.
 
 Status: 400 invalid input, 401 invalid/revoked/missing token, 404 absent or foreign ID, 409 idempotency/state conflict, 413 payload too large, 415 media type, 429 quotas (Retry-After when meaningful), 503 temporary DB/unready (retry same idempotency key), 500 unexpected server error. Endpoint max limit uses 429. No raw upstream bodies exposed. Request IDs generated server-side. No success response until commit.

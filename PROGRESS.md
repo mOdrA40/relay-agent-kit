@@ -1,6 +1,6 @@
 # Implementation progress
 
-Status as of 2026-12-14: M4 verified locally. Guarded dispatch is available via explicit opt-in. Local Compose remains health-only.
+Status as of 2026-12-14: M5 verified locally. Replay, tenant admission limits and Retry-After are implemented. Local Compose remains health-only.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
@@ -9,7 +9,7 @@ Status as of 2026-12-14: M4 verified locally. Guarded dispatch is available via 
 | M2 Ingestion + fan-out | PASS | Linux make check and PostgreSQL 18.7 integration passed |
 | M3 Delivery + recovery | PASS | Linux make check, PostgreSQL 18.7 race suite and Compose passed |
 | M4 Secure outbound + signing | PASS | Linux make check, TLS fixtures, PostgreSQL race tests and Compose passed |
-| M5 Retry + replay + quotas | Pending | M4 |
+| M5 Retry + replay + quotas | PASS | Linux make check, PostgreSQL 18.7 race and Compose integration passed |
 | M6 Observability + operational hardening | Pending | M5 |
 | M7 Verification + release | Pending | M6 |
 
@@ -72,3 +72,12 @@ Status as of 2026-12-14: M4 verified locally. Guarded dispatch is available via 
 - The official Standard Webhooks PHP vector and an independent HMAC reference passed. Local TLS and resolver fixtures exercised URL/DNS policy, changing DNS answers, TLS name mismatch, redirect and proxy controls, exact stored body, timestamp refresh, response bounds, and sanitized transport errors. No network requests to public receivers. The fixture deliberately maps the validated literal to a local test socket using private test dependencies.
 - Tagged vet, lint and govulncheck exited 0. Lint reported zero issues and govulncheck reported no vulnerabilities. Production egress firewall and actual public delivery were not exercised.
 - Linux `make check` on a clean export exited 0, including generation drift, vet and lint, unit and race, build and module verification. Windows `go test -race -tags=integration -count=1 -timeout=3m ./cmd/relay-admin` exited 0 (64.869s). The rotation suite verified that an already-claimed delivery reads the new key and that stale, disabled, foreign and insufficient lease claims cannot read signing material. Windows `mingw32-make test-integration` exited 0 and built the scratch image with CA roots. GitHub Actions remote was not run. M5 follows on dev.
+
+### 2026-12-14 — M5 Retry policy, replay and admission limits
+
+- Continued on dev from 84e44c8. Re-ran the M4 PostgreSQL signing snapshot test from a clean export with `go test -race -tags=integration -count=1 -run '^TestSigningSnapshot' ./cmd/relay-admin`, exit 0.
+- Added forward migration 00004, sqlc queries and scoped grants. Publish and replay share tenant-locked admission at 1,000 new requests per UTC minute and 10,000 active deliveries per tenant. Existing idempotency receipts are checked before reserving capacity. Rejections leave no event, delivery or admission charge. The active limit does not block zero-fanout events. Replay requires the latest dead generation on an enabled endpoint and keeps the event ID, original attempts and payload. Dead deliveries use the existing state filter.
+- HTTPS transport parses Retry-After for 429 and 503 as delta seconds or an HTTP-date and passes only bounded delay metadata. The worker honors the greater of jitter and receiver delay. PostgreSQL enforces expiry and attempt budget. The bounded worker pool is shared across tenants per process and makes no strict fairness guarantee.
+- Linux `make check` on the exported source exited 0. Tagged vet, pinned lint and govulncheck exited 0. The native Windows HTTP race invocation hit an access error for its temporary executable. Building it explicitly with `go test -race -c -o .tools/m5-http-race.exe ./internal/httpapi` and executing that binary passed. The first direct invocation had an unquoted flag and the quoted rerun passed.
+- Full Windows PostgreSQL race suite exited 0 (85.354s). A focused race rerun with final replay/admission assertions exited 0 (21.585s). It verified same-key and distinct-key replay races, unchanged attempt history, cross-tenant refusal, disabled endpoint refusal, lost response recovery, rate cap and idempotency, independent tenant limits, and eight publishes contending for the last active slot (one 202 and seven 429). Retry-After fixture and deadline checks passed.
+- Windows `mingw32-make test-integration` exited 0. Compose verified migration 00004 on a fresh database, repeat migration and health-only worker startup/shutdown. No public webhook traffic, remote CI run or deployment. M6 is next on dev.

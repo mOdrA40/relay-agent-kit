@@ -5,7 +5,34 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"relay.local/relay/internal/webhook"
 )
+
+func TestAttemptResultHonorsRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		status            int
+		headerDelay, want time.Duration
+		err               error
+	}{
+		{name: "429 uses minimum", status: 429, headerDelay: 9 * time.Second, want: 9 * time.Second},
+		{name: "503 uses larger jitter", status: 503, headerDelay: time.Second, want: 2500 * time.Millisecond},
+		{name: "503 uses minimum", status: 503, headerDelay: time.Minute, want: time.Minute},
+		{name: "honors cap", status: 503, headerDelay: 25 * time.Hour, want: 24 * time.Hour},
+		{name: "redirect blocks retry", status: 307, headerDelay: time.Minute},
+		{name: "success ignores header", status: 204, headerDelay: time.Minute},
+		{name: "other retry ignores header", status: 500, headerDelay: time.Minute, want: 2500 * time.Millisecond},
+		{name: "untrusted metadata on error ignored", status: 503, headerDelay: time.Minute, want: 2500 * time.Millisecond, err: errors.New("failed request")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := attemptResult(1, webhook.Response{Status: tc.status, RetryAfter: tc.headerDelay}, tc.err, func(limit time.Duration) time.Duration { return limit / 2 })
+			if result.Delay != tc.want {
+				t.Fatalf("delay = %v, want %v", result.Delay, tc.want)
+			}
+		})
+	}
+}
 
 func TestRetryDelay(t *testing.T) {
 	for _, tc := range []struct {

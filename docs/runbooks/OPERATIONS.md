@@ -1,5 +1,27 @@
 # Operations runbook (implementation target)
 
+## M5 local upgrade and admission
+
+Back up PostgreSQL and retain role credentials and the master key. Stop the
+API and worker, rebuild the migration image, run `docker compose run --rm migrate`,
+then restart. Migration 00004 creates the replay and admission tables and builds
+an index over active deliveries. Schedule the migration during a maintenance
+window when upgrading a large existing queue. Outside Compose, apply equivalent
+grants before starting the API. API and dispatch readiness require schema version 4.
+
+Each tenant gets 1,000 new publish and replay requests per fixed UTC minute and
+10,000 active deliveries. Existing queues above the cap can drain. Zero-fanout
+events consume only the minute allowance. Duplicate receipts bypass both limits.
+HTTP 429 with `event_rate_limit` includes a rounded-up reset in seconds.
+`active_delivery_limit` has no predictable reset. Worker slots are shared by
+all tenants in the process. Total concurrency grows with replicas and there
+is no strict per-tenant fairness in dispatch. Historical minute buckets remain
+until the bounded cleanup workflow in a later milestone.
+
+Replay only the latest dead generation on an enabled endpoint. Check the old
+attempts first. Replay keeps the event ID so a receiver may deduplicate it
+even if the delivery reaches the receiver again.
+
 ## M4 guarded dispatch
 
 Before enabling dispatch, place the worker on a network that restricts egress.
@@ -29,7 +51,8 @@ work before rotating, update the receiver, then restart. Preserve the event ID
 and verify the exact raw request bytes. Deduplicate within the subscription
 scope and enforce a timestamp tolerance on the receiver.
 
-Retry-After and production admission limits are scheduled for M5.
+M5 applies Retry-After on 429 and 503. A receiver delay beyond the delivery
+lifetime ends the retry budget without scheduling an earlier attempt.
 
 ## M3 worker and local upgrade
 

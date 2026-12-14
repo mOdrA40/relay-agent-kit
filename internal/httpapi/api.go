@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +35,7 @@ type eventStore interface {
 	GetDelivery(context.Context, pgtype.UUID, pgtype.UUID) (store.Delivery, error)
 	ListDeliveries(context.Context, pgtype.UUID, string, pgtype.UUID, *store.Cursor, int32) ([]store.Delivery, error)
 	ListAttempts(context.Context, pgtype.UUID, pgtype.UUID, int32, int32) ([]store.Attempt, error)
+	Replay(context.Context, pgtype.UUID, pgtype.UUID, string) (store.ReplayAccepted, error)
 }
 
 type api struct {
@@ -62,6 +64,7 @@ func (a *api) routes() http.Handler {
 		r.Get("/deliveries", a.listDeliveries)
 		r.Get("/deliveries/{id}", a.getDelivery)
 		r.Get("/deliveries/{id}/attempts", a.listAttempts)
+		r.Post("/deliveries/{id}/replay", a.replay)
 	})
 	return r
 }
@@ -118,19 +121,36 @@ func readJSON(w http.ResponseWriter, r *http.Request, dst any) ([]byte, bool) {
 		problem(w, 400, "invalid_query")
 		return nil, false
 	}
-	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" || len(r.Header.Values("Content-Type")) != 1 ||
-		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) || len(r.Header.Values("Content-Encoding")) != 0 {
+	if !acceptsJSON(r.Header) {
 		problem(w, 415, "unsupported_media_type")
 		return nil, false
 	}
+	body, ok := readBody(w, r)
+	if !ok {
+		return nil, false
+	}
+	if json.Unmarshal(body, dst, json.RejectUnknownMembers(true)) != nil {
+		problem(w, 400, "invalid_json")
+		return nil, false
+	}
+	return body, true
+}
+
+func acceptsJSON(headers http.Header) bool {
+	media, params, err := mime.ParseMediaType(headers.Get("Content-Type"))
+	return err == nil && media == "application/json" && len(headers.Values("Content-Type")) == 1 &&
+		(params["charset"] == "" || strings.EqualFold(params["charset"], "utf-8")) &&
+		len(headers.Values("Content-Encoding")) == 0
+}
+
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		problem(w, 413, "payload_too_large")
 		return nil, false
 	}
-	if err != nil || json.Unmarshal(body, dst, json.RejectUnknownMembers(true)) != nil {
+	if err != nil {
 		problem(w, 400, "invalid_json")
 		return nil, false
 	}
@@ -162,13 +182,32 @@ func respond(w http.ResponseWriter, status int, body any) {
 }
 
 func storeProblem(w http.ResponseWriter, err error) {
+	var quota *store.QuotaError
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		problem(w, 404, "not_found")
 	case errors.Is(err, store.ErrConflict):
 		problem(w, 409, "idempotency_conflict")
+	case errors.Is(err, store.ErrReplayConflict):
+		problem(w, 409, "replay_conflict")
 	case errors.Is(err, store.ErrLimit):
 		problem(w, 429, "endpoint_limit")
+	case errors.As(err, &quota):
+		code := "admission_limit"
+		switch quota.Code {
+		case "event_rate_limit":
+			code = quota.Code
+			if quota.RetryAfter > 0 {
+				seconds := int64(quota.RetryAfter / time.Second)
+				if quota.RetryAfter%time.Second != 0 {
+					seconds++
+				}
+				w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+			}
+		case "active_delivery_limit":
+			code = quota.Code
+		}
+		problem(w, 429, code)
 	default:
 		problem(w, 503, "unavailable")
 	}

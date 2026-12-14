@@ -199,7 +199,7 @@ func TestProblems(t *testing.T) {
 		s.request(h, method, "/v1/endpoints/"+newUUID().String(), "", 404)
 	}
 	s.request(h, "PATCH", "/v1/endpoints/"+newUUID().String(), "", 405)
-	s.request(h, "POST", "/v1/deliveries/"+newUUID().String()+"/replay", "", 404)
+	s.request(h, "POST", "/v1/deliveries/"+newUUID().String()+"/replay", "", 400)
 	s.request(h, "GET", "/healthz", "", 404)
 	s.errorOnWrite = store.ErrLimit
 	s.request(h, "POST", "/v1/endpoints", validBody, 429)

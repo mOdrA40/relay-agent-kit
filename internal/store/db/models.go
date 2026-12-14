@@ -80,8 +80,22 @@ type Event struct {
 	CreatedAt            pgtype.Timestamptz
 }
 
+type ReplayRequest struct {
+	TenantID         pgtype.UUID
+	SourceDeliveryID pgtype.UUID
+	IdempotencyKey   string
+	NewDeliveryID    pgtype.UUID
+	CreatedAt        pgtype.Timestamptz
+}
+
 type Tenant struct {
 	ID        pgtype.UUID
 	Name      string
 	CreatedAt pgtype.Timestamptz
+}
+
+type TenantAdmission struct {
+	TenantID      pgtype.UUID
+	MinuteStart   pgtype.Timestamptz
+	AcceptedCount int32
 }

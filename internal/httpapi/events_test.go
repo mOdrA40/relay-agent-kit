@@ -23,6 +23,9 @@ type eventSpy struct {
 	key, typ, body, data, state string
 	filter                      pgtype.UUID
 	beforeNo                    int32
+	replayID                    pgtype.UUID
+	replayResult                store.ReplayAccepted
+	replayCalls                 int
 }
 
 func eventSetup(t *testing.T) (*eventSpy, http.Handler) {
@@ -30,6 +33,7 @@ func eventSetup(t *testing.T) (*eventSpy, http.Handler) {
 	tm := time.UnixMicro(123456789).UTC()
 	e := &eventSpy{spy: s, event: store.Event{ID: newUUID(), Type: "order.created", OccurredAt: tm, CreatedAt: tm}}
 	e.deliveries = []store.Delivery{{ID: newUUID(), EventID: e.event.ID, EndpointID: newUUID(), State: "pending", MaxAttempts: 8, CreatedAt: tm, UpdatedAt: tm}}
+	e.replayResult = store.ReplayAccepted{DeliveryID: newUUID(), EventID: e.event.ID, Generation: 1}
 	a.events = e
 	return e, h
 }
@@ -75,6 +79,16 @@ func (s *eventSpy) ListAttempts(ctx context.Context, tid, id pgtype.UUID, before
 	}
 	s.beforeNo, s.limit = before, limit
 	return s.attempts, nil
+}
+
+func (s *eventSpy) Replay(ctx context.Context, tid, id pgtype.UUID, key string) (store.ReplayAccepted, error) {
+	s.checkScope(ctx, tid)
+	s.replayCalls++
+	s.replayID, s.key = id, key
+	if id != s.deliveries[0].ID {
+		return store.ReplayAccepted{}, store.ErrNotFound
+	}
+	return s.replayResult, s.errorOnWrite
 }
 
 func expectFields(t *testing.T, body []byte, names string) {

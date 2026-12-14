@@ -61,6 +61,9 @@ func (s *Store) Publish(ctx context.Context, tenant pgtype.UUID, key, typ string
 		if err != nil {
 			return fmt.Errorf("select subscriptions: %w", err)
 		}
+		if err := reserveAdmission(ctx, q, tenant, int64(len(ids))); err != nil {
+			return err
+		}
 		// PostgreSQL now() is fixed for this transaction, including all timestamp defaults.
 		accepted, err := q.AcceptanceTime(ctx)
 		if err != nil {
