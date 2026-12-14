@@ -27,6 +27,7 @@ type eventFixture struct {
 	ctx          context.Context
 	db           *pgxpool.Pool
 	worker       *store.Store
+	admin        *store.Store
 	handler      http.Handler
 	a, b, ka, kb string
 }
@@ -38,7 +39,7 @@ func newEventFixture(t *testing.T) *eventFixture {
 	db, adminURL, apiURL, workerURL := testDB(t, ctx)
 	admin, err := store.Open(ctx, adminURL, 5*time.Second, 2)
 	requireOK(t, err)
-	defer admin.Close()
+	t.Cleanup(admin.Close)
 	manager := store.New(admin)
 	create := func(name string) (string, string) {
 		tenant, err := manager.CreateTenant(ctx, name)
@@ -54,6 +55,7 @@ func newEventFixture(t *testing.T) *eventFixture {
 	vault, err := webhook.NewVault(base64.StdEncoding.EncodeToString(randomBytes()), "test")
 	requireOK(t, err)
 	f := &eventFixture{ctx: ctx, db: db, handler: httpapi.New(store.New(pool), vault, 5*time.Second)}
+	f.admin = manager
 	workerPool, err := store.Open(ctx, workerURL, 5*time.Second, 16)
 	requireOK(t, err)
 	t.Cleanup(workerPool.Close)

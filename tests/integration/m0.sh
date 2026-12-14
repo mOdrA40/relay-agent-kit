@@ -30,6 +30,13 @@ port=$(dc port api 8080 | tr -d '\r')
 case "$port" in 127.0.0.1:*) ;; *) echo 'API loopback port unavailable' >&2; exit 1 ;; esac
 test "$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://$port/v1/endpoints")" = 401
 test "$(curl --noproxy '*' -sS --max-time 5 -X POST -o /dev/null -w '%{http_code}' "http://$port/v1/events")" = 401
+test "$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://$port/metrics")" = 404
+dc exec -T api /bin/relay-api readycheck
+dc exec -T api /bin/relay-api metricscheck
+if dc exec -T worker /bin/relay-worker readycheck >/dev/null 2>&1; then
+  echo 'health-only worker unexpectedly ready for dispatch' >&2
+  exit 1
+fi
 tenant=$(dc run --rm --no-deps -T admin tenant create integration | tr -d '\r')
 test "${#tenant}" = 36
 # A pipe must never receive a credential, even for a real tenant.
@@ -44,6 +51,81 @@ if dc exec -T worker /bin/relay-worker simulate >/dev/null 2>&1; then
   echo 'standard worker image unexpectedly enabled simulation' >&2
   exit 1
 fi
+
+# Only synthetic rows enter the tmpfs-backed PostgreSQL instance.
+dc exec -T postgres psql -Xq -v ON_ERROR_STOP=1 -U postgres -d relay -v tenant="$tenant" <<'SQL'
+WITH seeded_endpoint AS (
+    INSERT INTO endpoints (id, tenant_id, url, signing_key_version, master_key_id, encrypted_secret, nonce)
+    VALUES (gen_random_uuid(), :'tenant', 'https://hooks.relay-demo.com/backup-fixture', 1, 'test-1',
+            decode(repeat('14', 48), 'hex'), decode(repeat('27', 12), 'hex'))
+    RETURNING id
+), seeded_event AS (
+    INSERT INTO events (tenant_id, idempotency_key, request_hash, event_type, body, initial_delivery_count)
+    VALUES (:'tenant', 'backup-fixture', decode(repeat('19', 32), 'hex'), 'fixture.created', '{"fixture":true}', 1)
+    RETURNING id
+)
+INSERT INTO deliveries (tenant_id, event_id, endpoint_id)
+SELECT :'tenant', seeded_event.id, seeded_endpoint.id FROM seeded_event, seeded_endpoint;
+SQL
+
+dc stop worker
+dc up -d --wait --wait-timeout 30 --no-deps worker
+test "$(dc exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U postgres -d relay -c "
+  SELECT count(*) FROM deliveries d JOIN events e ON e.tenant_id=d.tenant_id AND e.id=d.event_id
+  WHERE e.idempotency_key='backup-fixture' AND d.state='pending';")" = 1
+
+# Keep the archive inside the disposable container and restore to a separate database.
+dc exec -T postgres sh -ceu '
+  umask 077
+  archive=$(mktemp)
+  trap "rm -f -- \"\$archive\"" EXIT
+  pg_dump -U postgres --format=custom --file="$archive" relay
+  createdb -U postgres relay_restore
+  pg_restore -U postgres --exit-on-error --single-transaction --dbname=relay_restore "$archive"
+'
+dc exec -T postgres psql -Xq -v ON_ERROR_STOP=1 -U postgres -d relay_restore <<'SQL'
+DO $$
+DECLARE
+    restored_delivery uuid;
+    foreign_tenant uuid;
+    rejected_constraint text;
+BEGIN
+    SELECT d.id INTO STRICT restored_delivery
+    FROM deliveries d
+    JOIN events e ON e.tenant_id=d.tenant_id AND e.id=d.event_id
+    JOIN endpoints p ON p.tenant_id=d.tenant_id AND p.id=d.endpoint_id
+    WHERE e.idempotency_key='backup-fixture' AND e.body='{"fixture":true}'::bytea
+      AND p.url='https://hooks.relay-demo.com/backup-fixture' AND d.state='pending';
+
+    IF NOT EXISTS (SELECT FROM goose_db_version WHERE version_id=4 AND is_applied)
+       OR NOT has_column_privilege('relay_api','events','id','SELECT')
+       OR has_column_privilege('relay_api','events','body','SELECT') THEN
+        RAISE EXCEPTION 'restore lost migration metadata or role permissions';
+    END IF;
+
+    INSERT INTO tenants (name) VALUES ('foreign restore fixture') RETURNING id INTO foreign_tenant;
+    BEGIN
+        INSERT INTO delivery_attempts (tenant_id, delivery_id, attempt_no, lease_token)
+        VALUES (foreign_tenant, restored_delivery, 1, gen_random_uuid());
+        RAISE EXCEPTION 'restore accepted a cross-tenant attempt';
+    EXCEPTION WHEN foreign_key_violation THEN
+        GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+        IF rejected_constraint <> 'delivery_attempts_delivery_fk' THEN
+            RAISE;
+        END IF;
+    END;
+END $$;
+SQL
+echo 'Backup restore verified queued fixture, migration metadata, role grants and tenant isolation'
+
+# The temporary Postgres service is no longer needed after the rehearsal.
+dc stop postgres
+dc exec -T api /bin/relay-api healthcheck
+if dc exec -T api /bin/relay-api readycheck >/dev/null 2>&1; then
+  echo 'API unexpectedly ready with PostgreSQL stopped' >&2
+  exit 1
+fi
+
 dc stop api worker
 for service in api worker; do
   test "$(docker inspect -f '{{.State.ExitCode}}:{{.Config.User}}' "$(dc ps -aq "$service")")" = '0:65532:65532'

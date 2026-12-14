@@ -46,7 +46,7 @@ func (a *api) replay(w http.ResponseWriter, r *http.Request) {
 
 	result, err := a.events.Replay(r.Context(), tenant(r), id, key)
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
 	}
 	respond(w, 202, result)

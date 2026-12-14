@@ -19,28 +19,60 @@ func Run(ctx context.Context, addr string, args []string) error {
 }
 
 func RunWithReadiness(ctx context.Context, addr string, args []string, ready func(context.Context) error) error {
+	bind, err := parseAddr(addr)
+	if err != nil {
+		return err
+	}
+	if len(args) == 1 {
+		path := ""
+		switch args[0] {
+		case "healthcheck":
+			path = "/healthz"
+		case "readycheck":
+			path = "/readyz"
+		case "metricscheck":
+			path = "/metrics"
+		}
+		if path != "" {
+			return probe(ctx, bind, path)
+		}
+	}
+	if len(args) != 0 {
+		return errors.New("invalid probe command")
+	}
+	listener, err := Listen(ctx, bind.String())
+	if err != nil {
+		return err
+	}
+	return Serve(ctx, listener, ready, nil)
+}
+
+func parseAddr(addr string) (netip.AddrPort, error) {
 	if addr == "" {
 		addr = "127.0.0.1:9090"
 	}
 	bind, err := netip.ParseAddrPort(addr)
 	if err != nil || !bind.Addr().IsLoopback() || bind.Addr().Zone() != "" || bind.Port() == 0 {
-		return errors.New("RELAY_METRICS_ADDR must be a loopback IP and nonzero port")
+		return netip.AddrPort{}, errors.New("RELAY_METRICS_ADDR must be a loopback IP and nonzero port")
 	}
-	if len(args) == 1 && args[0] == "healthcheck" {
-		return probe(ctx, bind)
-	}
-	if len(args) != 0 {
-		return errors.New("expected no arguments or healthcheck")
+	return bind, nil
+}
+
+// Listen validates and binds the private listener before application work starts.
+func Listen(ctx context.Context, addr string) (net.Listener, error) {
+	bind, err := parseAddr(addr)
+	if err != nil {
+		return nil, err
 	}
 	var lc net.ListenConfig
 	listener, err := lc.Listen(ctx, "tcp", bind.String())
 	if err != nil {
-		return fmt.Errorf("listen for health checks: %w", err)
+		return nil, fmt.Errorf("listen for health checks: %w", err)
 	}
-	return serve(ctx, listener, ready)
+	return listener, nil
 }
 
-func handler(ready func(context.Context) error) http.Handler {
+func handler(ready func(context.Context) error, metrics http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -55,6 +87,9 @@ func handler(ready func(context.Context) error) http.Handler {
 		}
 		http.Error(w, "not ready", http.StatusServiceUnavailable)
 	})
+	if metrics != nil {
+		mux.Handle("GET /metrics", metrics)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength != 0 {
 			http.Error(w, "unexpected request body", http.StatusRequestEntityTooLarge)
@@ -64,9 +99,10 @@ func handler(ready func(context.Context) error) http.Handler {
 	})
 }
 
-func serve(ctx context.Context, listener net.Listener, ready func(context.Context) error) error {
+// Serve owns the listener and drains active probes on cancellation.
+func Serve(ctx context.Context, listener net.Listener, ready func(context.Context) error, metrics http.Handler) error {
 	server := &http.Server{
-		Handler:           handler(ready),
+		Handler:           handler(ready, metrics),
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       3 * time.Second,
 		WriteTimeout:      3 * time.Second,
@@ -93,10 +129,10 @@ func serve(ctx context.Context, listener net.Listener, ready func(context.Contex
 	}
 }
 
-func probe(ctx context.Context, bind netip.AddrPort) error {
+func probe(ctx context.Context, bind netip.AddrPort, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+bind.String()+"/healthz", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+bind.String()+path, nil)
 	if err != nil {
 		return fmt.Errorf("create local probe: %w", err)
 	}
@@ -112,7 +148,7 @@ func probe(ctx context.Context, bind netip.AddrPort) error {
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("unexpected liveness status %d", resp.StatusCode)
+		return fmt.Errorf("unexpected probe status %d", resp.StatusCode)
 	}
 	return nil
 }

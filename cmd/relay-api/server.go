@@ -6,38 +6,38 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"time"
 
+	"relay.local/relay/internal/config"
 	"relay.local/relay/internal/health"
 	"relay.local/relay/internal/httpapi"
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/telemetry"
 	"relay.local/relay/internal/webhook"
 )
 
-func settings(addr, rawTimeout string) (string, time.Duration, error) {
+func apiAddress(addr string) (string, error) {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
 	bind, err := netip.ParseAddrPort(addr)
 	if err != nil || bind.Port() == 0 || bind.Addr().Zone() != "" {
-		return "", 0, errors.New("invalid HTTP address")
+		return "", errors.New("invalid RELAY_HTTP_ADDR")
 	}
-	if rawTimeout == "" {
-		rawTimeout = "5s"
-	}
-	timeout, err := time.ParseDuration(rawTimeout)
-	if err != nil || timeout < time.Millisecond || timeout > 10*time.Second {
-		return "", 0, errors.New("invalid DB timeout")
-	}
-	return bind.String(), timeout, nil
+	return bind.String(), nil
 }
 
-func start(parent context.Context) error {
-	addr, timeout, err := settings(os.Getenv("RELAY_HTTP_ADDR"), os.Getenv("RELAY_DB_TIMEOUT"))
+func start(parent context.Context, logger *slog.Logger) error {
+	addr, err := apiAddress(os.Getenv("RELAY_HTTP_ADDR"))
+	if err != nil {
+		return err
+	}
+	dbConfig, err := config.DB(os.Getenv)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,12 @@ func start(parent context.Context) error {
 	if err != nil {
 		return err
 	}
-	pool, err := store.Open(parent, os.Getenv("DATABASE_URL"), timeout, 20)
+	probeListener, err := health.Listen(parent, os.Getenv("RELAY_METRICS_ADDR"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = probeListener.Close() }()
+	pool, err := store.Open(parent, os.Getenv("DATABASE_URL"), dbConfig.Timeout, dbConfig.MaxConns)
 	if err != nil {
 		return err
 	}
@@ -59,8 +64,9 @@ func start(parent context.Context) error {
 	if err != nil {
 		return fmt.Errorf("bind API: %w", err)
 	}
+	metrics := telemetry.New()
 	srv := &http.Server{
-		Handler:           httpapi.New(s, vault, timeout),
+		Handler:           httpapi.NewWithTelemetry(s, vault, dbConfig.Timeout, metrics, logger),
 		ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 22 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384,
 		ErrorLog: log.New(io.Discard, "", 0),
 	}
@@ -69,10 +75,11 @@ func start(parent context.Context) error {
 	probes := make(chan error, 1)
 	api := make(chan error, 1)
 	go func() {
-		probes <- health.RunWithReadiness(ctx, os.Getenv("RELAY_METRICS_ADDR"), nil, s.Ready)
+		probes <- health.Serve(ctx, probeListener, s.Ready, metrics.Handler())
 		cancel()
 	}()
 	go func() { api <- srv.Serve(l); cancel() }()
+	logger.Info("api started")
 	<-ctx.Done()
 	drain, stop := context.WithTimeout(context.Background(), 12*time.Second)
 	defer stop()
@@ -83,5 +90,9 @@ func start(parent context.Context) error {
 	if serveErr := <-api; !errors.Is(serveErr, http.ErrServerClosed) {
 		err = errors.Join(err, serveErr)
 	}
-	return errors.Join(err, <-probes)
+	err = errors.Join(err, <-probes)
+	if err == nil {
+		logger.Info("api stopped")
+	}
+	return err
 }

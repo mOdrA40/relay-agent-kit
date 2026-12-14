@@ -60,7 +60,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		store.Endpoint{ID: id, URL: in.URL, EventTypes: in.EventTypes, Enabled: true},
 		store.Secret{Version: version, MasterKeyID: a.vault.KeyID(), Nonce: nonce, Ciphertext: ciphertext})
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
 	}
 	out := metadata(ep)
@@ -76,7 +76,7 @@ func (a *api) byID(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodDelete {
 		if err := a.store.DisableEndpoint(r.Context(), tenant(r), id); err != nil {
-			storeProblem(w, err)
+			a.storeProblem(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -84,7 +84,7 @@ func (a *api) byID(w http.ResponseWriter, r *http.Request) {
 	}
 	ep, err := a.store.GetEndpoint(r.Context(), tenant(r), id)
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
 	}
 	respond(w, 200, metadata(ep))

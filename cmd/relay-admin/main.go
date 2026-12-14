@@ -16,11 +16,17 @@ import (
 	"golang.org/x/term"
 
 	"relay.local/relay/db/migrations"
+	"relay.local/relay/internal/config"
 )
 
 func main() {
+	logger, logErr := config.Logger(os.Stderr, os.Getenv("RELAY_LOG_LEVEL"))
+	if logErr != nil {
+		logger.Error("invalid RELAY_LOG_LEVEL")
+		os.Exit(2)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Getenv("DATABASE_URL"), slog.Default())
+	code := run(ctx, os.Args[1:], os.Getenv("DATABASE_URL"), logger)
 	stop()
 	os.Exit(code)
 }
@@ -32,6 +38,9 @@ func run(parent context.Context, args []string, dsn string, log *slog.Logger) in
 	local := len(args) == 2 && args[0] == "migrate" && args[1] == "--local-grants"
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
+	if len(args) > 0 && args[0] == "cleanup" {
+		return runCleanup(ctx, args[1:], dsn, os.Stdout, log)
+	}
 	if !local && (len(args) != 1 || args[0] != "migrate") {
 		c, ok := parse(args, term.IsTerminal(int(os.Stdout.Fd())))
 		if !ok {

@@ -20,6 +20,7 @@ var ErrConflict = errors.New("different request for existing idempotency key")
 type AcceptedEvent struct {
 	EventID       pgtype.UUID `json:"event_id"`
 	DeliveryCount int32       `json:"delivery_count"`
+	Duplicate     bool        `json:"-"`
 }
 
 type Event struct {
@@ -50,7 +51,7 @@ func (s *Store) Publish(ctx context.Context, tenant pgtype.UUID, key, typ string
 			if !bytes.Equal(prior.RequestHash, digest[:]) {
 				return ErrConflict
 			}
-			result = AcceptedEvent{EventID: prior.ID, DeliveryCount: prior.InitialDeliveryCount}
+			result = AcceptedEvent{EventID: prior.ID, DeliveryCount: prior.InitialDeliveryCount, Duplicate: true}
 			return nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {

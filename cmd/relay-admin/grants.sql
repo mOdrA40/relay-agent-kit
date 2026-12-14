@@ -12,6 +12,12 @@ GRANT INSERT (tenant_id, token_digest), SELECT (id, tenant_id, revoked_at), UPDA
 GRANT SELECT (id, tenant_id, signing_key_version),
       UPDATE (signing_key_version, master_key_id, encrypted_secret, nonce)
       ON endpoints TO relay_admin;
+-- Trusted maintenance CLI. No access to event bodies, token digests or signing ciphertext.
+GRANT SELECT (id, tenant_id, created_at), UPDATE (id), DELETE ON events TO relay_admin;
+GRANT SELECT (id, tenant_id, event_id, state, terminal_at), UPDATE (updated_at), DELETE ON deliveries TO relay_admin;
+GRANT SELECT (tenant_id, delivery_id, finished_at), DELETE ON delivery_attempts TO relay_admin;
+GRANT SELECT (tenant_id, source_delivery_id, new_delivery_id, created_at), DELETE ON replay_requests TO relay_admin;
+GRANT SELECT (tenant_id, minute_start), DELETE ON tenant_admission TO relay_admin;
 GRANT INSERT (tenant_id, idempotency_key, request_hash, event_type, body, initial_delivery_count),
       SELECT (id, tenant_id, idempotency_key, request_hash, event_type, occurred_at, created_at, initial_delivery_count)
       ON events TO relay_api;

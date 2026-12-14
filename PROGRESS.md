@@ -1,6 +1,6 @@
 # Implementation progress
 
-Status as of 2026-12-14: M5 verified locally. Replay, tenant admission limits and Retry-After are implemented. Local Compose remains health-only.
+Status as of 2026-12-14: M6 verified locally. Private metrics, structured logs, retention and disposable restore rehearsal are implemented. Local Compose remains health-only for the worker.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
@@ -10,7 +10,7 @@ Status as of 2026-12-14: M5 verified locally. Replay, tenant admission limits an
 | M3 Delivery + recovery | PASS | Linux make check, PostgreSQL 18.7 race suite and Compose passed |
 | M4 Secure outbound + signing | PASS | Linux make check, TLS fixtures, PostgreSQL race tests and Compose passed |
 | M5 Retry + replay + quotas | PASS | Linux make check, PostgreSQL 18.7 race and Compose integration passed |
-| M6 Observability + operational hardening | Pending | M5 |
+| M6 Observability + operational hardening | PASS | Linux make check, PostgreSQL race integration and Compose restore rehearsal passed |
 | M7 Verification + release | Pending | M6 |
 
 ## Evidence log (append, do not fabricate)
@@ -81,3 +81,12 @@ Status as of 2026-12-14: M5 verified locally. Replay, tenant admission limits an
 - Linux `make check` on the exported source exited 0. Tagged vet, pinned lint and govulncheck exited 0. The native Windows HTTP race invocation hit an access error for its temporary executable. Building it explicitly with `go test -race -c -o .tools/m5-http-race.exe ./internal/httpapi` and executing that binary passed. The first direct invocation had an unquoted flag and the quoted rerun passed.
 - Full Windows PostgreSQL race suite exited 0 (85.354s). A focused race rerun with final replay/admission assertions exited 0 (21.585s). It verified same-key and distinct-key replay races, unchanged attempt history, cross-tenant refusal, disabled endpoint refusal, lost response recovery, rate cap and idempotency, independent tenant limits, and eight publishes contending for the last active slot (one 202 and seven 429). Retry-After fixture and deadline checks passed.
 - Windows `mingw32-make test-integration` exited 0. Compose verified migration 00004 on a fresh database, repeat migration and health-only worker startup/shutdown. No public webhook traffic, remote CI run or deployment. M6 is next on dev.
+
+### 2026-12-14 — M6 Observability and operations
+
+- Continued on dev from 530bd2c. Rechecked M5 replay and admission from a clean export under PostgreSQL race detection, exit 0 (11.695s).
+- Added private Prometheus metrics with fixed allowlists and a bounded aggregate queue scrape on the dispatch worker. API acceptance metrics count only new committed events. Worker reaped metrics combine expired leases and overdue work. Added JSON logs, private probe commands and validated pool, timeout, log level and worker settings. Prometheus client pinned to v1.25.0. Optional OTel tracing was omitted. No public telemetry exporter or new schema migration.
+- Added tenant-scoped cleanup under an existing authorized admin role. Dry-run is the default, `--apply` is explicit, and retention is at least 168 hours. One transaction locks the tenant and removes a bounded number of complete terminal event groups and expired admission buckets. Child rows are removed before parents. Existing volumes must reapply local role grants. No retention was run on real data.
+- Tagged vet, lint and govulncheck exited 0. PostgreSQL 18.7 native race suite exited 0 (84.393s). Focused `TestRetentionAndQueueMetrics` race rerun with the final fixture exited 0 (7.945s). It verifies dry-run, the bounded batch, event groups with active siblings, foreign data, fresh idempotency, recent attempt/replay history and queue metrics under the limited worker role.
+- Linux `make check` from an isolated export exited 0, including formatting, sqlc drift, vet/lint, unit and race, vulnerability scan, build and module verification. The TLS demo receiver verified signature validation and event deduplication in-process. No vulnerability was reported.
+- Windows `mingw32-make test-integration` exited 0. Compose confirmed private probes and absent public metrics, durable pending state after worker restart, liveness and readiness diverging when PostgreSQL stopped, and clean shutdown. A pg_dump/pg_restore rehearsal used a separate database within disposable PostgreSQL and verified event bytes, queued delivery, migration metadata, grants and a composite tenant foreign key. No remote CI, production deployment, public webhook traffic or production restore. M7 follows on dev.

@@ -13,7 +13,7 @@ import (
 	"relay.local/relay/internal/worker"
 )
 
-func simulate(ctx context.Context) error {
+func simulate(ctx context.Context, logger *slog.Logger) error {
 	pool, err := store.Open(ctx, os.Getenv("DATABASE_URL"), 5*time.Second, 20)
 	if err != nil {
 		return err
@@ -26,7 +26,7 @@ func simulate(ctx context.Context) error {
 	fake := worker.TransportFunc(func(context.Context, store.Claim) (webhook.Response, error) {
 		return webhook.Response{Status: 204}, nil
 	})
-	process, err := worker.New(queue, fake, worker.DefaultConfig(), slog.Default())
+	process, err := worker.New(queue, fake, worker.DefaultConfig(), logger)
 	if err != nil {
 		return err
 	}

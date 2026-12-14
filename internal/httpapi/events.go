@@ -50,8 +50,11 @@ func (a *api) publish(w http.ResponseWriter, r *http.Request) {
 	// Keep data as JSON bytes so large integers never round through float64.
 	accepted, err := a.events.Publish(r.Context(), tenant(r), key, in.Type, raw, in.Data)
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
+	}
+	if !accepted.Duplicate {
+		a.metrics.Accepted()
 	}
 	respond(w, 202, accepted)
 }
@@ -64,7 +67,7 @@ func (a *api) getEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	event, err := a.events.GetEvent(r.Context(), tenant(r), id)
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
 	}
 	respond(w, 200, event)
@@ -78,7 +81,7 @@ func (a *api) getDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	row, err := a.events.GetDelivery(r.Context(), tenant(r), id)
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
 	}
 	respond(w, 200, row)
@@ -95,7 +98,7 @@ func (a *api) listDeliveries(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.events.ListDeliveries(r.Context(), tid, p.state, p.eventID, before, int32(p.limit+1))
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
 	}
 	var next *string
@@ -128,7 +131,7 @@ func (a *api) listAttempts(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.events.ListAttempts(r.Context(), tid, id, before, int32(p.limit+1))
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
 	}
 	var next *string

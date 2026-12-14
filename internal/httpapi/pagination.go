@@ -120,7 +120,7 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 	limit := p.limit
 	rows, err := a.store.ListEndpoints(r.Context(), tid, before, int32(limit+1))
 	if err != nil {
-		storeProblem(w, err)
+		a.storeProblem(w, err)
 		return
 	}
 	var page struct {

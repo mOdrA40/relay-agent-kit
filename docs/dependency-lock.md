@@ -10,6 +10,7 @@ used [Go history](https://go.dev/doc/devel/release#go1.27.5) and the
 | Go | 1.27.5 | BSD-3-Clause, builder and runtime standard library |
 | [pgx](https://github.com/jackc/pgx/tree/v5.13.0) | v5.13.0 | MIT, PostgreSQL driver and sqlc types |
 | [chi](https://pkg.go.dev/github.com/go-chi/chi/v5@v5.5.0) | v5.5.0 | MIT, M1 public router |
+| [Prometheus client_golang](https://github.com/prometheus/client_golang/releases/tag/v1.25.0) | v1.25.0 | Apache-2.0, M6 private metrics, supports Go 1.27 |
 | [x/term](https://pkg.go.dev/golang.org/x/term@v0.47.0) | v0.47.0 | BSD-3-Clause, interactive credential output |
 | [Testcontainers and PostgreSQL module](https://pkg.go.dev/github.com/testcontainers/testcontainers-go/modules/postgres@v0.45.0) | v0.45.0 | MIT, integration builds only |
 | [Moby API](https://pkg.go.dev/github.com/moby/moby/api@v1.56.1) | v1.56.1 | Apache-2.0, test port binding only |
@@ -31,6 +32,10 @@ Go 1.27.5 satisfies chi's Go 1.24 and Testcontainers' Go 1.26 requirements.
 The Testcontainers and Moby packages are excluded from application builds.
 Their transitive graph is locked by go.mod/go.sum. Full distribution license
 review remains a release task.
+
+M6 adds the pinned Prometheus client. Its new dependencies were checked in
+their module license files. The Prometheus modules and yaml/v2 use Apache-2.0,
+goautoneg and protobuf use BSD-style licenses, and beorn7/perks uses MIT.
 
 Docker Hub manifest list digests resolved with docker buildx imagetools inspect:
 

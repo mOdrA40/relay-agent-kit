@@ -2,25 +2,30 @@ package main
 
 import (
 	"context"
-	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"relay.local/relay/internal/config"
 	"relay.local/relay/internal/health"
 )
 
 func main() {
+	logger, logErr := config.Logger(os.Stderr, os.Getenv("RELAY_LOG_LEVEL"))
+	if logErr != nil {
+		logger.Error("invalid RELAY_LOG_LEVEL")
+		os.Exit(2)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	var err error
 	if len(os.Args) > 1 {
 		err = health.Run(ctx, os.Getenv("RELAY_METRICS_ADDR"), os.Args[1:])
 	} else {
-		err = start(ctx)
+		err = start(ctx, logger)
 	}
 	stop()
 	if err != nil {
-		slog.Error("API startup or shutdown failed")
+		logger.Error("API startup or shutdown failed")
 		os.Exit(1)
 	}
 }

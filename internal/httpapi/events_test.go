@@ -26,6 +26,7 @@ type eventSpy struct {
 	replayID                    pgtype.UUID
 	replayResult                store.ReplayAccepted
 	replayCalls                 int
+	duplicate                   bool
 }
 
 func eventSetup(t *testing.T) (*eventSpy, http.Handler) {
@@ -48,7 +49,7 @@ func (s *eventSpy) checkScope(ctx context.Context, tid pgtype.UUID) {
 func (s *eventSpy) Publish(ctx context.Context, tid pgtype.UUID, key, typ string, raw, data []byte) (store.AcceptedEvent, error) {
 	s.checkScope(ctx, tid)
 	s.key, s.typ, s.body, s.data = key, typ, string(raw), string(data)
-	return store.AcceptedEvent{EventID: s.event.ID}, s.errorOnWrite
+	return store.AcceptedEvent{EventID: s.event.ID, Duplicate: s.duplicate}, s.errorOnWrite
 }
 
 func (s *eventSpy) GetEvent(ctx context.Context, tid, id pgtype.UUID) (store.Event, error) {

@@ -11,7 +11,7 @@ import (
 )
 
 func TestRoutes(t *testing.T) {
-	h := handler(nil)
+	h := handler(nil, nil)
 	for _, tc := range []struct {
 		method, path string
 		status       int
@@ -38,7 +38,7 @@ func TestRejectProbeBody(t *testing.T) {
 		req := httptest.NewRequest("GET", "/healthz", strings.NewReader("x"))
 		req.ContentLength = length
 		w := httptest.NewRecorder()
-		handler(nil).ServeHTTP(w, req)
+		handler(nil, nil).ServeHTTP(w, req)
 		if w.Code != http.StatusRequestEntityTooLarge {
 			t.Errorf("body with content length %d: status = %d, want 413", length, w.Code)
 		}
@@ -69,7 +69,7 @@ func TestProbeAndShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, nil) }()
+	go func() { done <- Serve(ctx, listener, nil, nil) }()
 	if err := Run(ctx, listener.Addr().String(), []string{"healthcheck"}); err != nil {
 		t.Error(err)
 	}
@@ -108,7 +108,7 @@ func TestPrivateReadiness(t *testing.T) {
 				return context.DeadlineExceeded
 			}
 			return nil
-		})
+		}, nil)
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "/readyz", nil))
 		if w.Code != status {

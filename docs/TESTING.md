@@ -1,5 +1,11 @@
 # Verification strategy
 
+M6 exercises structured log redaction, bounded metric labels, cleanup dry-run
+and deletion under the admin role, and a local TLS receiver that verifies and
+deduplicates a signed event. The Compose smoke test rehearses pg_dump and
+pg_restore on disposable PostgreSQL, then verifies liveness and readiness
+diverge after stopping the DB. No production data or external telemetry is used.
+
 M5 covers T09, T10, replay isolation in T11, and T18. Local TLS fixtures test
 Retry-After delta seconds and HTTP dates. PostgreSQL tests race replay requests
 with identical and distinct keys, simulate a lost response, exercise the

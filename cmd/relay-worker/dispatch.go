@@ -7,9 +7,12 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"time"
 
+	"relay.local/relay/internal/config"
 	"relay.local/relay/internal/health"
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/telemetry"
 	"relay.local/relay/internal/webhook"
 	"relay.local/relay/internal/worker"
 )
@@ -30,7 +33,42 @@ func deniedPrefixes(raw string) ([]netip.Prefix, error) {
 	return prefixes, nil
 }
 
-func dispatch(parent context.Context) error {
+func workerSettings(get func(string) string) (worker.Config, config.Database, error) {
+	cfg := worker.DefaultConfig()
+	dbConfig, err := config.DB(get)
+	if err != nil {
+		return cfg, dbConfig, err
+	}
+	cfg.DBTimeout = dbConfig.Timeout
+	cfg.Concurrency, err = config.PositiveInt(get("RELAY_WORKER_CONCURRENCY"), "RELAY_WORKER_CONCURRENCY", cfg.Concurrency, 128)
+	if err != nil {
+		return cfg, dbConfig, err
+	}
+	for _, option := range []struct {
+		name        string
+		destination *time.Duration
+	}{
+		{"RELAY_LEASE_TTL", &cfg.Lease},
+		{"RELAY_HTTP_TIMEOUT", &cfg.SendTimeout},
+		{"RELAY_POLL_INTERVAL", &cfg.PollInterval},
+	} {
+		*option.destination, err = config.Duration(get(option.name), option.name, *option.destination)
+		if err != nil {
+			return cfg, dbConfig, err
+		}
+	}
+	// The HTTPS transport enforces a matching absolute ceiling.
+	if cfg.SendTimeout > 10*time.Second {
+		return cfg, dbConfig, errors.New("invalid RELAY_HTTP_TIMEOUT")
+	}
+	return cfg, dbConfig, worker.ValidateConfig(cfg)
+}
+
+func dispatch(parent context.Context, logger *slog.Logger) error {
+	cfg, dbConfig, err := workerSettings(os.Getenv)
+	if err != nil {
+		return err
+	}
 	denied, err := deniedPrefixes(os.Getenv("RELAY_EGRESS_DENY_CIDRS"))
 	if err != nil {
 		return err
@@ -43,8 +81,12 @@ func dispatch(parent context.Context) error {
 	if err != nil {
 		return err
 	}
-	cfg := worker.DefaultConfig()
-	pool, err := store.Open(parent, os.Getenv("DATABASE_URL"), cfg.DBTimeout, 20)
+	listener, err := health.Listen(parent, os.Getenv("RELAY_METRICS_ADDR"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = listener.Close() }()
+	pool, err := store.Open(parent, os.Getenv("DATABASE_URL"), cfg.DBTimeout, dbConfig.MaxConns)
 	if err != nil {
 		return err
 	}
@@ -53,7 +95,8 @@ func dispatch(parent context.Context) error {
 	if err := queue.Ready(parent); err != nil {
 		return err
 	}
-	process, err := worker.New(queue, worker.NewSignedTransport(queue, vault, sender, cfg), cfg, slog.Default())
+	metrics := telemetry.NewWithQueue(queue.QueueStats)
+	process, err := worker.NewWithMetrics(queue, worker.NewSignedTransport(queue, vault, sender, cfg), cfg, logger, metrics)
 	if err != nil {
 		return err
 	}
@@ -61,11 +104,16 @@ func dispatch(parent context.Context) error {
 	defer cancel()
 	probes := make(chan error, 1)
 	go func() {
-		err := health.RunWithReadiness(ctx, os.Getenv("RELAY_METRICS_ADDR"), nil, queue.Ready)
+		err := health.Serve(ctx, listener, queue.Ready, metrics.Handler())
 		cancel()
 		probes <- err
 	}()
+	logger.Info("worker dispatch started")
 	err = process.Run(ctx)
 	cancel()
-	return errors.Join(err, <-probes)
+	err = errors.Join(err, <-probes)
+	if err == nil {
+		logger.Info("worker dispatch stopped")
+	}
+	return err
 }

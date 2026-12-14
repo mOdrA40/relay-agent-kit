@@ -1,6 +1,6 @@
 # Relay — Reliable Webhook Delivery Platform
 
-M5 menambahkan replay delivery mati, kuota per tenant, dan dukungan `Retry-After` dari penerima. Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Gunakan perintah worker `dispatch` hanya di lingkungan yang menerapkan pembatasan egress sesuai [runbook](docs/runbooks/OPERATIONS.md).
+M6 menambahkan log JSON, metrik Prometheus privat, dan cleanup yang memakai dry-run secara default. Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Gunakan perintah worker `dispatch` hanya di lingkungan yang menerapkan pembatasan egress sesuai [runbook](docs/runbooks/OPERATIONS.md).
 
 ## Menjalankan Relay secara lokal
 
@@ -69,6 +69,8 @@ Compose tidak memublikasikan PostgreSQL atau listener kesehatan. Di loopback set
 
 
 ## Verifikasi
+
+Periksa readiness dan metrik API dari dalam container dengan `docker compose exec api /bin/relay-api readycheck` dan `docker compose exec api /bin/relay-api metricscheck`. Keduanya menggunakan listener privat. Untuk melihat estimasi cleanup tanpa menghapus data, jalankan `docker compose run --rm admin cleanup --tenant TENANT_UUID`. Masa retensi minimum 168 jam.
 
 `make test-integration` menguji antrean M3 dengan PostgreSQL nyata dan transport simulasi di database sementara. Cara menyiapkan role worker saat upgrade tercantum di [runbook](docs/runbooks/OPERATIONS.md).
 

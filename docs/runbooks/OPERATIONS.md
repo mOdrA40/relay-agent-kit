@@ -1,5 +1,60 @@
 # Operations runbook (implementation target)
 
+## M6 local upgrade
+
+Back up the database and keep the master key and its ID separately. Stop the
+API and worker, rebuild the image, and run the local migrator once to apply
+the latest role grants. Start both services after the migrator exits zero.
+
+```sh
+docker compose stop api worker
+docker compose build migrate
+docker compose run --rm migrate
+docker compose up -d --wait --wait-timeout 90 api worker
+```
+
+Outside Compose, apply equivalent grants before bringing up the processes. The
+default Compose worker still runs in health-only mode. No trace exporter is
+configured.
+
+## Retention and cleanup
+
+Run a dry-run for one tenant first and review the counts. A dry-run is the
+default. The lower bound for retention is 168 hours. The batch size bounds
+candidate events and old admission buckets per run. Cleanup skips active or
+partially terminal events and keeps recent idempotency receipts. It can also
+remove old admission buckets for the selected tenant. The apply flag authorizes
+deletion, so use it after review and with a verified recovery point.
+
+```sh
+relay-admin cleanup --tenant TENANT_UUID --dry-run --retention 168h --batch 100
+relay-admin cleanup --tenant TENANT_UUID --apply --retention 168h --batch 100
+```
+
+Once an event has been removed, its publish idempotency key can be accepted as
+new work. Keep retention aligned with the maximum time clients can retry and
+receivers can deduplicate. Check dry-run results again after concurrent traffic
+or configuration changes. Repeat bounded runs when needed.
+
+## Backup and restore rehearsal
+
+The Compose integration test takes a custom-format logical backup with
+`pg_dump` inside the disposable PostgreSQL container and restores it with
+`pg_restore --exit-on-error --single-transaction` into a separate empty
+database on the same instance. The test verifies the queued fixture after
+worker restart, the restored event and delivery, migration metadata, role
+grants, and a cross-tenant foreign-key refusal. The test instance shares
+roles with the restore target and uses only synthetic data.
+
+For an isolated recovery drill, provision the version-pinned PostgreSQL
+instance, roles, and credentials first. Restore into an empty database with
+dispatch off. Check migration version, ownership, grants, representative
+events and deliveries, and decryption with the matching master key before
+re-enabling workers. Estimate the event loss window since the backup and
+coordinate webhook deduplication with receivers. Keep encrypted backups and
+master keys in separate protected locations. Measure production recovery time
+and retention separately.
+
 ## M5 local upgrade and admission
 
 Back up PostgreSQL and retain role credentials and the master key. Stop the
@@ -15,8 +70,8 @@ events consume only the minute allowance. Duplicate receipts bypass both limits.
 HTTP 429 with `event_rate_limit` includes a rounded-up reset in seconds.
 `active_delivery_limit` has no predictable reset. Worker slots are shared by
 all tenants in the process. Total concurrency grows with replicas and there
-is no strict per-tenant fairness in dispatch. Historical minute buckets remain
-until the bounded cleanup workflow in a later milestone.
+is no strict per-tenant fairness in dispatch. Use bounded M6 cleanup for
+historical minute buckets.
 
 Replay only the latest dead generation on an enabled endpoint. Check the old
 attempts first. Replay keeps the event ID so a receiver may deduplicate it
@@ -136,13 +191,52 @@ for M5, so keep ingestion limited to development traffic.
 
 ## Configuration and startup
 
-M0 creates `.env.example` with names and descriptions, no real secrets. `DATABASE_URL`, `RELAY_MASTER_KEY_B64` (32 bytes decoded; prefer secret file support), `RELAY_MASTER_KEY_ID`, `RELAY_HTTP_ADDR`, `RELAY_METRICS_ADDR`, `RELAY_WORKER_CONCURRENCY`, `RELAY_LEASE_TTL`, `RELAY_HTTP_TIMEOUT`, `RELAY_POLL_INTERVAL`, `RELAY_MAX_ATTEMPTS`, `RELAY_DELIVERY_TTL`, `RELAY_MAX_EVENTS_PER_MINUTE`, `RELAY_MAX_ACTIVE_DELIVERIES`, `RELAY_RETENTION`, `RELAY_LOG_LEVEL`, optional OTel exporter explicitly opt-in. Fail startup on invalid or missing required values; never print secret config. Defaults per ARCHITECTURE; validate lease > total request + margin. Set DB statement and pool-acquire deadlines. API binds internally behind TLS, metrics/health private.
+Use `.env.example` to find variable names. Supply the role-specific
+`DATABASE_URL`, a base64-encoded 32-byte `RELAY_MASTER_KEY_B64`, and
+`RELAY_MASTER_KEY_ID` through private deployment configuration. API settings
+include `RELAY_HTTP_ADDR` and a private `RELAY_METRICS_ADDR`. The API and
+dispatch worker accept `RELAY_DB_MAX_CONNS` (default 20, range 1–128) and
+`RELAY_DB_TIMEOUT` (default 5s). The dispatch worker also accepts
+`RELAY_WORKER_CONCURRENCY`, `RELAY_LEASE_TTL`, `RELAY_HTTP_TIMEOUT`, and
+`RELAY_POLL_INTERVAL`. Startup rejects invalid settings and a lease that
+cannot accommodate the send deadline and finalization margin.
 
-Start PostgreSQL, wait readiness, run migration one-shot using admin CLI and separate DB role; then start API + worker. `relay-admin tenant create`, `key create/revoke`, `endpoint rotate-secret`, `cleanup --dry-run` are intended commands, exact CLI flags implemented/documented per milestone. No seed credentials in production. For demo use ephemeral generated credentials, isolated test receiver, no production SSRF bypass. Workers are stateless except DB. Scale via replicas, account for total DB connection budget. Stop claiming on SIGTERM, finish bounded in-flight, then release process; uncompleted leases recover.
+Size the pool budget across all API and worker replicas and reserve capacity
+for PostgreSQL administration and migrations. Start PostgreSQL, run the one-shot
+migration, then start the API and worker. Terminate TLS at a trusted proxy.
+SIGTERM stops new worker claims and drains in-flight work with a bound. The
+reaper can recover unfinished leases. Use ephemeral test credentials and the
+isolated test receiver for local demonstrations.
 
 ## Metrics and alerts
 
-Prometheus names proposed: `relay_events_accepted_total`, `relay_delivery_attempts_total{outcome}`, `relay_delivery_duration_seconds`, `relay_delivery_queue_depth{state}`, `relay_delivery_oldest_due_seconds`, `relay_lease_expirations_total`, `relay_http_request_duration_seconds{route,method,status_class}`, `relay_db_errors_total{operation}`, `relay_worker_in_flight`. Bounded labels only; no tenant/event/endpoint IDs, URL, raw error. Alert on old due jobs >60s sustained, sustained DB failures, dead rate increase, lease expirations, queue growth, disk and connection saturation. Treat thresholds as starting points and tune after benchmark.
+Probe `/healthz`, `/readyz`, and scrape `/metrics` on the private listener at
+`RELAY_METRICS_ADDR`. Keep the scraper in the same trust boundary as the
+process. Liveness does not depend on PostgreSQL. API and dispatch readiness
+check database access and the applied schema. The local health-only worker
+does not report itself ready for dispatch. Logs are structured JSON with
+bounded fields and no application secrets. Prometheus label values are
+bounded and exclude tenant, event and endpoint IDs, URLs and upstream errors.
+Watch sustained due lag and DB failures, dead jobs, lease expirations, disk and
+connection saturation. Tune thresholds after measuring representative load.
+
+| Metric | Scope and use |
+|---|---|
+| `relay_events_accepted_total` | New event commits on the API process. Idempotent repeats do not increment it. |
+| `relay_http_request_duration_seconds` | API request duration by route template, HTTP method, and status class. |
+| `relay_delivery_attempts_total` | Worker finalizations by outcome. |
+| `relay_delivery_duration_seconds` | Worker time to process finalized claims. |
+| `relay_worker_in_flight` | In-flight claims on the worker process. |
+| `relay_worker_reaped_total` | Combined recovered leases and expired queued deliveries on the worker. |
+| `relay_db_errors_total` | DB failures recorded by the process where they occurred. |
+| `relay_delivery_queue_depth` | Global queue counts by delivery state. |
+| `relay_delivery_oldest_due_seconds` | Database-clock lag of the oldest eligible due delivery. |
+| `relay_delivery_queue_stats_up` | Whether queue statistics were collected on this scrape. |
+
+Queue gauges come from dispatch workers. Process counters reset on restart. For
+a shared database, use one queue scrape or aggregate database-wide gauges across
+replicas with a maximum. Add process counters and histograms across replicas
+only after accounting for resets.
 
 ## Recovery
 

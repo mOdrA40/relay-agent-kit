@@ -1,5 +1,5 @@
 x-relay: &relay
-  image: ${COMPOSE_PROJECT_NAME:-relay}-app:m5
+  image: ${COMPOSE_PROJECT_NAME:-relay}-app:m6
   pull_policy: never
   read_only: true
   cap_drop: [ALL]
@@ -47,6 +47,7 @@ services:
       DATABASE_URL: postgres://relay_admin:${ADMIN_PASSWORD:?set ADMIN_PASSWORD}@postgres:5432/relay?sslmode=disable
       RELAY_MASTER_KEY_B64: ${RELAY_MASTER_KEY_B64:?set RELAY_MASTER_KEY_B64}
       RELAY_MASTER_KEY_ID: ${RELAY_MASTER_KEY_ID:?set RELAY_MASTER_KEY_ID}
+      RELAY_LOG_LEVEL: ${RELAY_LOG_LEVEL:-info}
   api:
     <<: *relay
     networks: [default, ingress]
@@ -60,6 +61,8 @@ services:
       RELAY_HTTP_ADDR: 0.0.0.0:8080
       RELAY_METRICS_ADDR: ${RELAY_METRICS_ADDR:-127.0.0.1:9090}
       RELAY_DB_TIMEOUT: ${RELAY_DB_TIMEOUT:-5s}
+      RELAY_DB_MAX_CONNS: ${RELAY_DB_MAX_CONNS:-20}
+      RELAY_LOG_LEVEL: ${RELAY_LOG_LEVEL:-info}
     healthcheck:
       test: ["CMD", "/bin/relay-api", "healthcheck"]
       interval: 3s

@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
@@ -14,10 +15,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"relay.local/relay/internal/auth"
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/telemetry"
 	"relay.local/relay/internal/webhook"
 )
 
@@ -43,14 +46,23 @@ type api struct {
 	events  eventStore
 	vault   *webhook.Vault
 	timeout time.Duration
+	metrics *telemetry.Metrics
+	logger  *slog.Logger
 }
 
 func New(s *store.Store, v *webhook.Vault, timeout time.Duration) http.Handler {
-	return (&api{store: s, events: s, vault: v, timeout: timeout}).routes()
+	return NewWithTelemetry(s, v, timeout, nil, nil)
+}
+
+func NewWithTelemetry(s *store.Store, v *webhook.Vault, timeout time.Duration, m *telemetry.Metrics, logger *slog.Logger) http.Handler {
+	return (&api{store: s, events: s, vault: v, timeout: timeout, metrics: m, logger: logger}).routes()
 }
 
 func (a *api) routes() http.Handler {
 	r := chi.NewRouter()
+	if a.metrics != nil || a.logger != nil {
+		r.Use(a.observe)
+	}
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { problem(w, 404, "not_found") })
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) { problem(w, 405, "method_not_allowed") })
 	r.Route("/v1", func(r chi.Router) {
@@ -67,6 +79,27 @@ func (a *api) routes() http.Handler {
 		r.Post("/deliveries/{id}/replay", a.replay)
 	})
 	return r
+}
+
+func (a *api) observe(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		wrapped := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(wrapped, r)
+		route := telemetry.SafeRoute(chi.RouteContext(r.Context()).RoutePattern())
+		method := telemetry.SafeMethod(r.Method)
+		status := wrapped.Status()
+		if status == 0 {
+			status = http.StatusOK
+		}
+		elapsed := time.Since(start)
+		a.metrics.HTTP(route, method, status, elapsed)
+		if a.logger != nil {
+			a.logger.LogAttrs(r.Context(), slog.LevelInfo, "API request",
+				slog.String("route", route), slog.String("method", method),
+				slog.Int("status", status), slog.Duration("duration", elapsed))
+		}
+	})
 }
 
 type tenantKey struct{}
@@ -91,6 +124,7 @@ func (a *api) authenticate(next http.Handler) http.Handler {
 			return
 		}
 		if err != nil || !id.Valid {
+			a.metrics.DBError("authenticate")
 			problem(w, 503, "unavailable")
 			return
 		}
@@ -181,7 +215,7 @@ func respond(w http.ResponseWriter, status int, body any) {
 	_, _ = w.Write(data)
 }
 
-func storeProblem(w http.ResponseWriter, err error) {
+func (a *api) storeProblem(w http.ResponseWriter, err error) {
 	var quota *store.QuotaError
 	switch {
 	case errors.Is(err, store.ErrNotFound):
@@ -209,6 +243,7 @@ func storeProblem(w http.ResponseWriter, err error) {
 		}
 		problem(w, 429, code)
 	default:
+		a.metrics.DBError("api_store")
 		problem(w, 503, "unavailable")
 	}
 }

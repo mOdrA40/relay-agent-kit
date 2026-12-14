@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/telemetry"
 	"relay.local/relay/internal/webhook"
 )
 
@@ -60,12 +61,24 @@ type Worker struct {
 	transport Transport
 	cfg       Config
 	log       *slog.Logger
+	metrics   *telemetry.Metrics
 }
 
 func New(q queue, transport Transport, cfg Config, logger *slog.Logger) (*Worker, error) {
+	return NewWithMetrics(q, transport, cfg, logger, nil)
+}
+
+func NewWithMetrics(q queue, transport Transport, cfg Config, logger *slog.Logger, metrics *telemetry.Metrics) (*Worker, error) {
 	if q == nil || transport == nil || logger == nil {
 		return nil, errors.New("worker dependencies are required")
 	}
+	if err := ValidateConfig(cfg); err != nil {
+		return nil, err
+	}
+	return &Worker{queue: q, transport: transport, cfg: cfg, log: logger, metrics: metrics}, nil
+}
+
+func ValidateConfig(cfg Config) error {
 	if cfg.Concurrency < 1 || cfg.Concurrency > 128 || cfg.ReapBatch < 1 || cfg.ReapBatch > 100 ||
 		cfg.Lease <= 0 || cfg.Lease > time.Hour ||
 		cfg.PollInterval < time.Millisecond || cfg.PollInterval > time.Minute ||
@@ -74,9 +87,9 @@ func New(q queue, transport Transport, cfg Config, logger *slog.Logger) (*Worker
 		cfg.SendTimeout <= 0 || cfg.SendTimeout > time.Minute ||
 		cfg.DrainTimeout <= 0 || cfg.DrainTimeout > time.Minute ||
 		cfg.Lease <= cfg.SendTimeout+cfg.DBTimeout+leaseMargin {
-		return nil, errors.New("invalid worker configuration")
+		return errors.New("invalid worker configuration")
 	}
-	return &Worker{queue: q, transport: transport, cfg: cfg, log: logger}, nil
+	return nil
 }
 
 // Run starts one claim loop per execution slot plus a separate reaper. On
@@ -117,6 +130,7 @@ func (w *Worker) runSlot(claims, work context.Context) {
 		items, err := w.queue.Claim(ctx, 1, w.cfg.Lease)
 		cancel()
 		if err != nil && claims.Err() == nil {
+			w.metrics.DBError("claim")
 			w.log.Warn("delivery claim failed")
 		}
 		if err == nil && len(items) == 1 && w.process(work, items[0]) {
@@ -130,11 +144,14 @@ func (w *Worker) runSlot(claims, work context.Context) {
 }
 
 func (w *Worker) process(work context.Context, claim store.Claim) bool {
+	start := time.Now()
+	defer w.metrics.WorkerStarted()()
 	ctx, cancel := context.WithTimeout(work, w.cfg.DBTimeout)
 	enabled, valid, err := w.queue.Dispatchable(ctx, claim, w.cfg.SendTimeout+w.cfg.DBTimeout+leaseMargin)
 	cancel()
 	if err != nil {
 		if work.Err() == nil {
+			w.metrics.DBError("dispatch_check")
 			w.log.Warn("delivery dispatch check failed")
 		}
 		return false
@@ -158,7 +175,12 @@ func (w *Worker) process(work context.Context, claim store.Claim) bool {
 	defer cancel()
 	ok, err := w.queue.Finalize(ctx, claim, result)
 	if err != nil && work.Err() == nil {
+		w.metrics.DBError("finalize")
 		w.log.Warn("delivery finalize failed")
+	}
+	if err == nil && ok {
+		w.metrics.Finalized(result.Outcome, time.Since(start))
+		w.log.LogAttrs(work, slog.LevelDebug, "delivery finalized", slog.String("outcome", result.Outcome))
 	}
 	return err == nil && ok
 }
@@ -166,12 +188,15 @@ func (w *Worker) process(work context.Context, claim store.Claim) bool {
 func (w *Worker) reap(parent context.Context) {
 	for parent.Err() == nil {
 		ctx, cancel := context.WithTimeout(parent, w.cfg.DBTimeout)
-		_, err := w.queue.Reap(ctx, w.cfg.ReapBatch, func(attempt int32) time.Duration {
+		n, err := w.queue.Reap(ctx, w.cfg.ReapBatch, func(attempt int32) time.Duration {
 			return RetryDelay(attempt, sample)
 		})
 		cancel()
 		if err != nil && parent.Err() == nil {
+			w.metrics.DBError("reap")
 			w.log.Warn("delivery reaper failed")
+		} else if err == nil {
+			w.metrics.Reaped(n)
 		}
 		if !wait(parent, w.cfg.ReapInterval) {
 			return
