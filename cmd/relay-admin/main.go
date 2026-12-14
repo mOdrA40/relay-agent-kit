@@ -1,0 +1,64 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/url"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+
+	"relay.local/relay/db/migrations"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], os.Getenv("DATABASE_URL"), slog.Default())
+	stop()
+	os.Exit(code)
+}
+
+func run(parent context.Context, args []string, dsn string, log *slog.Logger) int {
+	if len(args) != 1 || args[0] != "migrate" {
+		log.Error("usage: relay-admin migrate")
+		return 2
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
+		u.Hostname() == "" || len(u.Path) < 2 || u.Fragment != "" {
+		log.Error("DATABASE_URL must be a PostgreSQL URL with a host and database name")
+		return 2
+	}
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil || cfg.Database == "" {
+		log.Error("invalid DATABASE_URL or missing database name")
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	db := stdlib.OpenDB(*cfg)
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Error("database close failed")
+		}
+	}()
+	// Neither driver errors nor raw migration SQL belong in operational logs.
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files(),
+		goose.WithDisableGlobalRegistry(true), goose.WithLogger(goose.NopLogger()))
+	if err != nil {
+		log.Error("could not load embedded migrations")
+		return 1
+	}
+	results, err := provider.Up(ctx)
+	if err != nil {
+		log.Error("database migration failed")
+		return 1
+	}
+	log.Info("database migration complete", "applied", len(results))
+	return 0
+}

@@ -1,0 +1,58 @@
+x-relay: &relay
+  image: ${COMPOSE_PROJECT_NAME:-relay}-app:m0
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  environment:
+    RELAY_METRICS_ADDR: ${RELAY_METRICS_ADDR:-127.0.0.1:9090}
+
+services:
+  postgres:
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    environment:
+      POSTGRES_DB: relay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?set MIGRATION_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./deploy/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "relay"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *relay
+    build: .
+    command: ["/bin/relay-admin", "migrate"]
+    environment:
+      DATABASE_URL: postgres://relay_migrate:${MIGRATION_PASSWORD:?set MIGRATION_PASSWORD}@postgres:5432/relay?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    <<: *relay
+    command: ["/bin/relay-api"]
+    healthcheck:
+      test: ["CMD", "/bin/relay-api", "healthcheck"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+  worker:
+    <<: *relay
+    command: ["/bin/relay-worker"]
+    healthcheck:
+      test: ["CMD", "/bin/relay-worker", "healthcheck"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+networks:
+  default:
+    internal: true
+volumes:
+  pgdata:

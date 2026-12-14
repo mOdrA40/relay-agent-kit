@@ -1,0 +1,598 @@
+openapi: 3.1.0
+info:
+  title: Relay API
+  version: 0.1.0
+  description: Design contract, pending implementation. Operational routes must be
+    private.
+servers:
+- url: https://relay.example.com
+security:
+- bearerAuth: []
+paths:
+  /v1/endpoints:
+    post:
+      operationId: createEndpoint
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedEndpoint'
+        '400': &id001
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401': &id002
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413': &id007
+          description: Payload too large
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '415': &id008
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429': &id009
+          description: Admission limit
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+          headers:
+            Retry-After:
+              schema:
+                type: string
+        '500': &id003
+          description: Internal error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503': &id004
+          description: Temporarily unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEndpoint'
+    get:
+      operationId: listEndpoints
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EndpointPage'
+        '400': *id001
+        '401': *id002
+        '500': *id003
+        '503': *id004
+      parameters:
+      - &id010
+        name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - &id011
+        name: cursor
+        in: query
+        schema:
+          type: string
+  /v1/endpoints/{id}:
+    get:
+      operationId: getEndpoint
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Endpoint'
+        '400': *id001
+        '401': *id002
+        '404': &id005
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500': *id003
+        '503': *id004
+      parameters:
+      - &id006
+        name: id
+        in: path
+        required: true
+        schema: &id012
+          type: string
+          format: uuid
+    delete:
+      operationId: disableEndpoint
+      responses:
+        '204':
+          description: Disabled
+        '400': *id001
+        '401': *id002
+        '404': *id005
+        '500': *id003
+        '503': *id004
+      parameters:
+      - *id006
+  /v1/events:
+    post:
+      operationId: publishEvent
+      responses:
+        '202':
+          description: Accepted after commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedEvent'
+        '400': *id001
+        '401': *id002
+        '409': &id013
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413': *id007
+        '415': *id008
+        '429': *id009
+        '500': *id003
+        '503': *id004
+      parameters:
+      - &id014
+        name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: ^[!-~]+$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishEvent'
+  /v1/events/{id}:
+    get:
+      operationId: getEvent
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400': *id001
+        '401': *id002
+        '404': *id005
+        '500': *id003
+        '503': *id004
+      parameters:
+      - *id006
+  /v1/deliveries:
+    get:
+      operationId: listDeliveries
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryPage'
+        '400': *id001
+        '401': *id002
+        '500': *id003
+        '503': *id004
+      parameters:
+      - *id010
+      - *id011
+      - name: state
+        in: query
+        schema: &id020
+          type: string
+          enum:
+          - pending
+          - retry_wait
+          - in_flight
+          - succeeded
+          - dead
+          - cancelled
+      - name: event_id
+        in: query
+        schema: *id012
+  /v1/deliveries/{id}:
+    get:
+      operationId: getDelivery
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+        '400': *id001
+        '401': *id002
+        '404': *id005
+        '500': *id003
+        '503': *id004
+      parameters:
+      - *id006
+  /v1/deliveries/{id}/attempts:
+    get:
+      operationId: listAttempts
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttemptPage'
+        '400': *id001
+        '401': *id002
+        '404': *id005
+        '500': *id003
+        '503': *id004
+      parameters:
+      - *id006
+      - *id010
+      - *id011
+  /v1/deliveries/{id}/replay:
+    post:
+      operationId: replayDelivery
+      responses:
+        '202':
+          description: Accepted after commit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplayAccepted'
+        '400': *id001
+        '401': *id002
+        '404': *id005
+        '409': *id013
+        '413': *id007
+        '415': *id008
+        '429': *id009
+        '500': *id003
+        '503': *id004
+      parameters:
+      - *id006
+      - *id014
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplayRequest'
+  /healthz:
+    get:
+      operationId: health
+      security: []
+      responses:
+        '200':
+          description: Healthy or metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+  /readyz:
+    get:
+      operationId: readiness
+      security: []
+      responses:
+        '200':
+          description: Healthy or metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+        '503':
+          description: Not ready
+  /metrics:
+    get:
+      operationId: metrics
+      security: []
+      responses:
+        '200':
+          description: Healthy or metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        request_id:
+          type: string
+      required:
+      - type
+      - title
+      - status
+      - code
+      - request_id
+      additionalProperties: false
+    CreateEndpoint:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+        event_types:
+          type: array
+          items: &id015
+            type: string
+            maxLength: 128
+            pattern: ^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)*$
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+      required:
+      - url
+      - event_types
+      additionalProperties: false
+    Endpoint:
+      type: object
+      properties:
+        id: *id012
+        url: &id016
+          type: string
+          format: uri
+        event_types: &id017
+          type: array
+          items: *id015
+        enabled: &id018
+          type: boolean
+        created_at: &id019
+          type: string
+          format: date-time
+      required:
+      - id
+      - url
+      - event_types
+      - enabled
+      - created_at
+      additionalProperties: false
+    CreatedEndpoint:
+      type: object
+      properties:
+        id: *id012
+        url: *id016
+        event_types: *id017
+        enabled: *id018
+        created_at: *id019
+        signing_secret:
+          type: string
+      required:
+      - id
+      - url
+      - event_types
+      - enabled
+      - created_at
+      - signing_secret
+      additionalProperties: false
+    PublishEvent:
+      type: object
+      properties:
+        type: *id015
+        data:
+          type: object
+          additionalProperties: true
+      required:
+      - type
+      - data
+      additionalProperties: false
+    AcceptedEvent:
+      type: object
+      properties:
+        event_id: *id012
+        delivery_count:
+          type: integer
+          minimum: 0
+      required:
+      - event_id
+      - delivery_count
+      additionalProperties: false
+    Event:
+      type: object
+      properties:
+        id: *id012
+        type: *id015
+        occurred_at: *id019
+        created_at: *id019
+        delivery_count:
+          type: integer
+          minimum: 0
+      required:
+      - id
+      - type
+      - occurred_at
+      - created_at
+      - delivery_count
+      additionalProperties: false
+    Delivery:
+      type: object
+      properties:
+        id: *id012
+        event_id: *id012
+        endpoint_id: *id012
+        generation:
+          type: integer
+          minimum: 0
+        state: *id020
+        attempt_count:
+          type: integer
+          minimum: 0
+        max_attempts:
+          type: integer
+          minimum: 1
+        next_attempt_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        last_error_code:
+          type:
+          - string
+          - 'null'
+        created_at: *id019
+        updated_at: *id019
+      required:
+      - id
+      - event_id
+      - endpoint_id
+      - generation
+      - state
+      - attempt_count
+      - max_attempts
+      - next_attempt_at
+      - last_error_code
+      - created_at
+      - updated_at
+      additionalProperties: false
+    Attempt:
+      type: object
+      properties:
+        id: *id012
+        attempt_no:
+          type: integer
+          minimum: 1
+        started_at: *id019
+        finished_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        outcome:
+          type: string
+          enum:
+          - started
+          - success
+          - retryable
+          - permanent
+          - ambiguous
+          - cancelled
+        http_status:
+          type:
+          - integer
+          - 'null'
+        error_code:
+          type:
+          - string
+          - 'null'
+        duration_ms:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+      required:
+      - id
+      - attempt_no
+      - started_at
+      - finished_at
+      - outcome
+      - http_status
+      - error_code
+      - duration_ms
+      additionalProperties: false
+    ReplayAccepted:
+      type: object
+      properties:
+        delivery_id: *id012
+        event_id: *id012
+        generation:
+          type: integer
+          minimum: 1
+      required:
+      - delivery_id
+      - event_id
+      - generation
+      additionalProperties: false
+    EndpointPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Endpoint'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - next_cursor
+      additionalProperties: false
+    DeliveryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - next_cursor
+      additionalProperties: false
+    AttemptPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attempt'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - next_cursor
+      additionalProperties: false
+    ReplayRequest:
+      type: object
+      additionalProperties: false
+      maxProperties: 0

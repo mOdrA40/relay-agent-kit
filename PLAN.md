@@ -1,0 +1,52 @@
+# Implementation plan
+
+Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estimate, not a commitment. Sequence is dependency-driven; do not sacrifice correctness to meet the estimate. Each milestone must pass applicable `make check` and integration checks before the next; if a required test is unavailable, record BLOCKED. Review scope against AGENTS.md. Real network delivery must remain disabled until M4.
+
+| ID | Milestone | Suggested effort | Depends on |
+|---|---|---|---|
+| M0 | Repo foundation | 1–2 days | — |
+| M1 | Persistence & tenancy | 2–4 days | M0 |
+| M2 | Event ingestion | 2–4 days | M1 |
+| M3 | Durable worker | 4–6 days | M2 |
+| M4 | Secure HTTP + signing | 3–5 days | M3 |
+| M5 | Retry, replay & quotas | 3–5 days | M4 |
+| M6 | Observability & ops | 2–4 days | M5 |
+| M7 | Fault tests & release | 3–5 days | M6 |
+
+## M0 — Foundation
+- Inspect installed Go, Docker, OS, git. Establish module, separate `cmd/relay-api`, `cmd/relay-worker`, `cmd/relay-admin` (CLI for bootstrap/migrations). Health endpoints only; no false readiness.
+- Pin Go toolchain and compatible exact dependency/tool versions following STACK. Set up `Makefile`, `.gitignore`, `.env.example` (no usable secrets), sqlc config, Docker multi-stage non-root builds, Compose Postgres + migrate one-shot + API + worker, CI with explicit integration job. Initial no-op tests and build; avoid stub endpoints pretending to work.
+- Gates: format, vet, lint, unit/race, build; Compose config parses; clean checkout reproducible; docs identify any missing tools. Create dependency pin record and README run instructions.
+
+## M1 — Persistence and tenant access
+- Add forward SQL migrations and schema constraints; generate sqlc; pgxpool and transactions, timeout config, explicit tenant predicates. CLI provisions tenant/API key, generates cryptographic randomness, stores only key digest, emits plaintext once to terminal; revoke keys. Use SHA-256 for high-entropy API keys, no human passwords.
+- Implement auth, endpoint create/list/get/disable, encryption of per-endpoint signing secret (AES-256-GCM with fresh nonce and key ID); versioned immutable endpoint URL. Enforce exact event type subscriptions and 100 enabled endpoints cap. Never send network requests on registration.
+- Gates: real Postgres migrations from empty DB, constraints and tenant isolation tests, invalid/revoked key, secret returned once, no plaintext in DB/logs, disabled endpoint behavior. SQL migration tests and sqlc drift check.
+
+## M2 — Durable ingestion and fan-out
+- Implement publish endpoint, bounded JSON validation and idempotency semantics, stable envelope bytes, tenant row locking (serializes management/publish and quota operations in MVP); insert event and eligible deliveries in same tx. Use DB transaction acceptance timestamp for occurred_at and the immutable envelope. Store request hash over exact incoming bytes; return same event ID/count for identical replay; conflict on different bytes.
+- Implement event/get delivery/list attempts with tenant-scoped keyset pagination. Use problem JSON errors. Add contract tests. No outbound dispatch.
+- Gates: rollback injected before commit leaves zero event/delivery rows, lost response retry returns original result, concurrent identical key produces one event and one delivery per endpoint, mismatch yields 409, no-subscriber event accepted with zero deliveries, disabled endpoint not selected, no cross-tenant access, payload limit.
+
+## M3 — Durable worker and crash recovery
+- Implement claim/attempt row transaction, lease token + DB deadline, bounded workers, poll jitter, token-guarded finalize, expired-lease reaper; fake transport only. Build state transitions and attempt audit log. Implement retry policy as pure function now; M5 extends API and quotas. At claim, reserve an attempt before sending; never send if claim not committed. No transaction across network call. Add signal shutdown/drain; stale finalize cannot overwrite newer state.
+- Gates: 10 concurrent workers claim disjoint jobs, worker crash after claim recovers, crash after response before finalize allows duplicate with same ID, reaper records ambiguous attempt and honors max attempts, stale token finalize changes zero rows, no stuck job after expiry, shutdown tested.
+
+## M4 — Secure outbound transport and webhook signing
+- Implement HTTPS-only URL policy, dial-time resolver validation and pinned dial, original TLS hostname, redirect rejection, disabled proxy, bounded body and deadlines, egress isolation guidance. No custom user headers. Standard Webhooks symmetric HMAC over exact bytes, fresh timestamp; implement CLI signing secret rotation with explicit no-overlap MVP limitation, atomic secret version read at dispatch; recommend scheduled rotation while consumer accepts both keys. Local isolated fake transport/TLS test fixture only; actual public network calls opt-in and never in CI.
+- Gates: signature vectors, tampered payload/timestamp/ID fail, redirect does not send secondary request, mixed DNS and private destinations fail, DNS rebinding regression, TLS mismatch fails, no proxy, bounded response, no log leakage. Production dispatch enabled only after security checks pass.
+
+## M5 — Retry policy, replay, admission limits
+- Implement full jitter schedule, Retry-After (429/503), terminal classification, dead delivery listing, manual replay idempotency with new generation preserving original event ID; preserve attempts/history; reject non-dead replay and disabled destinations. Per-tenant admission: durable per-minute publish limit and max queued active deliveries, atomic quota under tenant lock; duplicate keys bypass quotas. Global bounded worker concurrency; document fairness limitations. Explicitly return 429 for quota.
+- Gates: deterministic policy tests, 429/503 handling, no infinite retries, deadline exhaustion, replay races and lost responses, disabled endpoint blocks replay, tenant quota independence, no bypass via concurrent calls.
+
+## M6 — Observability and operations
+- slog JSON logs, Prometheus metrics with bounded cardinality, health/readiness, optional OTel traces (no default external export), graceful stop, pool sizing, startup config validation. Add cleanup CLI (dry-run, retention rules, terminal only, bounded batch), local demo receiver via isolated test fixture. Update operator runbook, migration/backup rehearsal.
+- Gates: metrics scrape without IDs/URLs/secrets labels, logs scrubbed, health semantics, config failures, clean start/stop, backup restore to disposable DB, retention never deletes active jobs or idempotency within retention window.
+
+## M7 — Release candidate
+- Full test matrix including faults, security, integration/race, generated drift, vuln/license review. Run reproducible k6 load + fault benchmarks, record hardware/config/version/raw summaries. Test Compose from clean checkout, migrate, publish, success, retry, dead, replay, crash. No live customer traffic.
+- Gates: all correctness/security gates green; report actual throughput, latency and recovery results (target not promise); no open critical/high defects; release checklist and known limitations in README. If performance target misses, profile and report, not falsify.
+
+## After MVP (new ADR required)
+Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

@@ -1,0 +1,38 @@
+# M0 dependency record — 2026-12-14
+
+The runtime module is `relay.local/relay`. Exact module checksums are in go.sum.
+Go 1.27.5 is selected by go.mod, Make and the builder. Release and support checks
+used [Go history](https://go.dev/doc/devel/release#go1.27.5) and the
+[PostgreSQL version table](https://www.postgresql.org/support/versioning/).
+
+| Component | Pin | License and use |
+|---|---|---|
+| Go | 1.27.5 | BSD-3-Clause, builder and runtime standard library |
+| [pgx](https://github.com/jackc/pgx/tree/v5.13.0) | v5.13.0 | MIT, PostgreSQL driver and sqlc types |
+| [Goose](https://github.com/pressly/goose/tree/v3.30.2) | v3.30.2 | MIT, embedded in relay-admin |
+| PostgreSQL | 18.7-bookworm | PostgreSQL License, local DB |
+| [sqlc](https://github.com/sqlc-dev/sqlc/releases/tag/v1.31.1) | v1.31.1 | MIT, generation only |
+| [golangci-lint](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0) | v2.16.0 | GPL-3.0, development only, built with Go 1.27.4 |
+| [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck@v1.11.0) | v1.11.0 | BSD-3-Clause, build with Go 1.27.5 |
+| [checkout](https://github.com/actions/checkout/tree/v6.1.0) | v6.1.0 at d23441a48e516b6c34aea4fa41551a30e30af803 | MIT, CI only |
+| [k6](https://github.com/grafana/k6/releases/tag/v2.4.0) | v2.4.0 | AGPL-3.0, reserved for M7, untested |
+
+The go.mod indirect dependencies pgpassfile, pgservicefile, puddle, interpolate
+and multierr use MIT. x/sync and x/text use BSD-3-Clause. Checked their module
+license files. This covers M0 module selection, not a distribution license audit
+of every OS package or future dependency. No chi, pgxpool runtime, tenant
+schema, Testcontainers suite or metrics dependencies are needed for M0.
+Compose itself exercises the real one-shot migration and process lifecycle.
+Add Go integration tests when the persistence layer exists in M1.
+
+Docker Hub manifest list digests resolved with docker buildx imagetools inspect:
+
+- golang:1.27.5-bookworm `sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f`
+- postgres:18.7-bookworm `sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35`
+
+The tools target uses Linux amd64 release archives checked against upstream
+SHA-256 values in Dockerfile and Go checksum verification for govulncheck.
+The final scratch image contains only the three static binaries. Docker Engine
+29.10.1 and Compose 5.8.1 were observed locally. Compose must support
+`!override`, `!reset` and `up --wait`. Host tools and GitHub runner images
+are environment prerequisites. The vulnerability database is intentionally live.

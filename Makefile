@@ -1,0 +1,50 @@
+SHELL := sh
+export GOTOOLCHAIN := go1.27.5
+.PHONY: check fmt-check generate generate-check lint test test-race test-integration vuln build smoke bench
+
+check: fmt-check generate-check lint test test-race vuln build
+	go mod tidy -diff
+	go mod verify
+	go list -m all >/dev/null
+
+fmt-check:
+	@files=$$(gofmt -l cmd db internal) && { test -z "$$files" || { echo "$$files"; exit 1; }; }
+
+generate:
+	@test "$$(sqlc version)" = v1.31.1
+	sqlc generate
+
+generate-check:
+	@test "$$(sqlc version)" = v1.31.1
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	cp -R db sqlc.yaml "$$tmp/"; (cd "$$tmp" && sqlc generate); \
+	diff -ru internal/store/db "$$tmp/internal/store/db"
+
+lint:
+	go vet ./...
+	@golangci-lint version | grep -F 'version 2.16.0 '
+	golangci-lint run ./...
+
+test:
+	go test -count=1 ./...
+
+test-race:
+	go test -race -count=1 ./...
+
+test-integration:
+	sh tests/integration/m0.sh "$(MAKE)"
+
+vuln:
+	@govulncheck -version | grep -F 'Scanner: govulncheck@v1.11.0'
+	govulncheck ./...
+
+build:
+	go build -trimpath -buildvcs=false -o bin/ ./cmd/...
+
+smoke:
+	docker compose exec -T api /bin/relay-api healthcheck
+	docker compose exec -T worker /bin/relay-worker healthcheck
+
+bench:
+	@echo 'No load profile until M7 (k6 v2.4.0).' >&2
+	@exit 1

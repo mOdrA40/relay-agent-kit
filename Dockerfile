@@ -1,0 +1,23 @@
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS base
+WORKDIR /src
+ENV GOTOOLCHAIN=local
+
+FROM base AS tools
+RUN curl -fsSL --retry 3 https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz -o /tmp/sqlc.tgz \
+ && echo '497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354  /tmp/sqlc.tgz' | sha256sum -c - \
+ && tar -xzf /tmp/sqlc.tgz -C /usr/local/bin sqlc
+RUN curl -fsSL --retry 3 https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz -o /tmp/lint.tgz \
+ && echo '9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758  /tmp/lint.tgz' | sha256sum -c - \
+ && tar -xzf /tmp/lint.tgz -C /usr/local/bin --strip-components=1 golangci-lint-2.16.0-linux-amd64/golangci-lint
+RUN go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
+FROM base AS build
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+COPY . .
+RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -o /out/ ./cmd/...
+
+FROM scratch
+COPY --from=build /out/ /bin/
+USER 65532:65532
+CMD ["/bin/relay-api"]

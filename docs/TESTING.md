@@ -1,0 +1,36 @@
+# Verification strategy
+
+M0 uses `make test-integration` to test the actual Compose stack on an isolated PostgreSQL 18 tmpfs instance. The script checks the migration role, baseline version, second run, liveness and shutdown. The Go integration suite described below starts with M1. Keep the Compose check when adding the Go suite.
+
+Unit tests are table-driven; inject clock/randomness and fake HTTP transport. Real PostgreSQL integration tests (Testcontainers) verify locking, constraints, transactions, migrations, and concurrent behavior. No mock DB substitutes. Use context deadlines and synchronization barriers rather than arbitrary sleeps; isolate DB per suite; clean containers. Test network via controlled fake resolver/dialer and local TLS fixture, never external services in CI.
+
+| ID | Required scenario | Expected invariant |
+|---|---|---|
+| T01 | concurrent identical publish keys (50 calls) | one event, one generation-0 delivery per eligible endpoint, same response |
+| T02 | same key different bytes | 409; original untouched |
+| T03 | failure before commit / lost response after commit | rollback all or retry sees committed event, no partial fanout |
+| T04 | 10 worker goroutines/processes claim concurrently | no simultaneous valid claim token per delivery |
+| T05 | kill worker after claim, before HTTP | lease expires; ambiguous attempt; retries within budget |
+| T06 | receiver commits side effect, worker dies before finalize | duplicate possible, same webhook-id; sample receiver dedups |
+| T07 | stale finalize after reaper/new claim | zero rows mutated; new attempt remains authoritative |
+| T08 | repeated crashes/expiry | no unlimited attempts; terminal dead after budget/deadline |
+| T09 | HTTP 2xx/3xx/4xx/5xx, timeout, Retry-After | correct classification and bounded jitter; no redirect |
+| T10 | replay race, repeated key, lost replay response | only one next generation; same key stable; old attempts intact |
+| T11 | foreign endpoint/event/delivery/attempt/replay access | 404, no info leak; composite FK rejects mismatched tenant |
+| T12 | invalid/revoked API keys, secret encryption and rotation | access denied; no plaintext persisted, tamper fails |
+| T13 | signature vector, changed raw bytes/timestamp/id | independent HMAC verification; tamper rejected |
+| T14 | prohibited IPv4/v6/mapped/CGNAT/metadata, mixed DNS | fail closed; dial not reached |
+| T15 | DNS rebinding, redirect, proxy environment, TLS mismatch | only validated literal dial; no secondary requests; TLS checked |
+| T16 | oversized payload/response, invalid JSON, slow endpoint | bounded memory/time, appropriate error |
+| T17 | disabled endpoint, concurrent publish/disable | serialized snapshot; disabled pending cancelled; in-flight documented |
+| T18 | tenant quotas under concurrent publish/replay | atomic reject with no partial writes, tenant independence |
+| T19 | shutdown, DB unavailable, reconnect | no new claims after drain; leased work recoverable; readiness truthful |
+| T20 | cleanup with active and terminal events | no deletion of active or within retention; dry run safe |
+| T21 | migration from blank and prior schema, backup restore | data and constraints preserved; no unapproved destructive actions |
+| T22 | logs, metrics, traces | no payload/token/URL/secret leakage, bounded label cardinality |
+
+Run `go test ./...`, `go test -race ./...`, `go test -tags=integration -count=1 ./...` (choose consistent build tags in M0; also run integration race for queue tests), `go vet ./...`, `govulncheck ./...`, fuzz parser/signing/policy inputs for bounded time, `sqlc generate` drift, pinned lint. CI must fail if required integration suite is skipped. Report command, environment, exit and relevant counts. Tests that need Docker fail/mark gate blocked rather than silently skip in CI.
+
+## Benchmark (M7)
+
+Record CPU/RAM/OS, Go/PG patch, DB settings, pool, worker count, disk, payload, fanout, receiver delay, source commit, run parameters. Use isolated receiver and DB; test 1 endpoint and 5 endpoints/event separately, 1KiB and 64KiB. Warm up 30s, measure 2–5 min, drain, repeat >=3. Run normal, slow (e.g. 500ms), and failure (e.g. 10% 503) profiles. Use k6 open-model arrival rates 100/250/500/1000 events/s with quotas explicitly adjusted in isolated benchmark config. Track accepted rate, end-to-end delivery rate, p50/p95/p99 ingestion and dispatch latency, queue lag/depth, retry/duplicate rates, CPU/RAM and DB connections. Check event counts/delivery state reconciliation after drain. Benchmark target: 1000 accepted events/s sustained for 2 min, single endpoint, 1KiB, p95 ingestion <100ms and no loss of committed events; not a guarantee, disclose misses and saturated resource. Separate correctness from performance; never bypass durable commit, quotas, signing or security to hit score. If using isolated test transport, label that profile clearly; do not equate with production HTTPS performance.

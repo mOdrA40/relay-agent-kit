@@ -1,0 +1,7 @@
+services:
+  postgres:
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/postgresql
+      - ./deploy/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+volumes: !reset {}
