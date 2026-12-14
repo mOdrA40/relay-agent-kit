@@ -22,13 +22,14 @@ dc up -d --wait --wait-timeout 90 api worker
 dc run --rm --no-deps migrate
 result=$(dc exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U postgres -d relay -c "
   SELECT count(*) FROM goose_db_version
-  WHERE version_id=2 AND is_applied AND current_setting('server_version_num')::int / 10000=18
+  WHERE version_id=3 AND is_applied AND current_setting('server_version_num')::int / 10000=18
     AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname='relay_migrate')
     AND (SELECT tableowner FROM pg_tables WHERE schemaname='public' AND tablename='goose_db_version')='relay_migrate';")
 test "$result" = 1
 port=$(dc port api 8080 | tr -d '\r')
 case "$port" in 127.0.0.1:*) ;; *) echo 'API loopback port unavailable' >&2; exit 1 ;; esac
 test "$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://$port/v1/endpoints")" = 401
+test "$(curl --noproxy '*' -sS --max-time 5 -X POST -o /dev/null -w '%{http_code}' "http://$port/v1/events")" = 401
 tenant=$(dc run --rm --no-deps -T admin tenant create integration | tr -d '\r')
 test "${#tenant}" = 36
 # A pipe must never receive a credential, even for a real tenant.

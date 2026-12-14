@@ -6,7 +6,10 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,14 +28,23 @@ type endpointStore interface {
 	ListEndpoints(context.Context, pgtype.UUID, *store.Cursor, int32) ([]store.Endpoint, error)
 }
 
+type eventStore interface {
+	Publish(context.Context, pgtype.UUID, string, string, []byte, []byte) (store.AcceptedEvent, error)
+	GetEvent(context.Context, pgtype.UUID, pgtype.UUID) (store.Event, error)
+	GetDelivery(context.Context, pgtype.UUID, pgtype.UUID) (store.Delivery, error)
+	ListDeliveries(context.Context, pgtype.UUID, string, pgtype.UUID, *store.Cursor, int32) ([]store.Delivery, error)
+	ListAttempts(context.Context, pgtype.UUID, pgtype.UUID, int32, int32) ([]store.Attempt, error)
+}
+
 type api struct {
 	store   endpointStore
+	events  eventStore
 	vault   *webhook.Vault
 	timeout time.Duration
 }
 
 func New(s *store.Store, v *webhook.Vault, timeout time.Duration) http.Handler {
-	return (&api{store: s, vault: v, timeout: timeout}).routes()
+	return (&api{store: s, events: s, vault: v, timeout: timeout}).routes()
 }
 
 func (a *api) routes() http.Handler {
@@ -45,6 +57,11 @@ func (a *api) routes() http.Handler {
 		r.Get("/endpoints", a.list)
 		r.Get("/endpoints/{id}", a.byID)
 		r.Delete("/endpoints/{id}", a.byID)
+		r.Post("/events", a.publish)
+		r.Get("/events/{id}", a.getEvent)
+		r.Get("/deliveries", a.listDeliveries)
+		r.Get("/deliveries/{id}", a.getDelivery)
+		r.Get("/deliveries/{id}/attempts", a.listAttempts)
 	})
 	return r
 }
@@ -86,6 +103,40 @@ func newUUID() pgtype.UUID {
 	return u
 }
 
+func canonicalID(raw string) (pgtype.UUID, bool) {
+	var id pgtype.UUID
+	if id.Scan(raw) != nil || !id.Valid || id.String() != raw {
+		return pgtype.UUID{}, false
+	}
+	return id, true
+}
+
+// Return the exact body for hashing, including whitespace. JSON v2 rejects
+// invalid UTF-8, duplicate names, unknown envelope fields and trailing data.
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) ([]byte, bool) {
+	if r.URL.RawQuery != "" {
+		problem(w, 400, "invalid_query")
+		return nil, false
+	}
+	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" || len(r.Header.Values("Content-Type")) != 1 ||
+		(params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8")) || len(r.Header.Values("Content-Encoding")) != 0 {
+		problem(w, 415, "unsupported_media_type")
+		return nil, false
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		problem(w, 413, "payload_too_large")
+		return nil, false
+	}
+	if err != nil || json.Unmarshal(body, dst, json.RejectUnknownMembers(true)) != nil {
+		problem(w, 400, "invalid_json")
+		return nil, false
+	}
+	return body, true
+}
+
 func problem(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -114,6 +165,8 @@ func storeProblem(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		problem(w, 404, "not_found")
+	case errors.Is(err, store.ErrConflict):
+		problem(w, 409, "idempotency_conflict")
 	case errors.Is(err, store.ErrLimit):
 		problem(w, 429, "endpoint_limit")
 	default:

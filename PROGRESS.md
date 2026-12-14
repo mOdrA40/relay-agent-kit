@@ -1,12 +1,12 @@
 # Implementation progress
 
-Status as of 2026-12-14: M1 verified locally. Endpoint management is available. No event ingestion or outbound delivery.
+Status as of 2026-12-14: M2 verified locally. Event ingestion and delivery reads are available. Outbound delivery is pending.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | M0 Foundation | PASS | Local Windows and Linux checks, PostgreSQL 18.7 Compose integration below |
 | M1 Persistence + tenants | PASS | Linux make check and PostgreSQL integration passed. Windows native race linker limitation below. |
-| M2 Ingestion + fan-out | Pending | M1 |
+| M2 Ingestion + fan-out | PASS | Linux make check and PostgreSQL 18.7 integration passed |
 | M3 Delivery + recovery | Pending | M2 |
 | M4 Secure outbound + signing | Pending | M3; real outbound remains disabled until M4 |
 | M5 Retry + replay + quotas | Pending | M4 |
@@ -44,3 +44,12 @@ Status as of 2026-12-14: M1 verified locally. Endpoint management is available. 
 - Windows mingw32-make -k check and serial retry exited 2. The Windows linker received Access is denied opening the race executable for internal/httpapi in TEMP. Other native race packages passed. No system security settings changed.
 - Linux amd64 docker run with the pinned tools image and clean source export, make check exited 0 including all race tests, sqlc drift, lint, govulncheck and build. Final clean export mingw32-make test-integration exited 0, including the rollback test and the Compose non-TTY key refusal check (zero rows created). Temporary test containers and networks were removed. No remote GitHub Actions run. Full release and production network checks remain future work.
 - Next after review is M2 durable ingestion and fan-out. M1 ends here.
+
+### 2026-12-14 — M2 Durable ingestion and fan-out
+
+- Implemented on local branch dev from M1 commit 8c0b2af. Migration 00003 adds events, deliveries and delivery_attempts. Existing migrations are unchanged. Updated sqlc, pgx store, API routes and contracts, DB grants, Compose and operator docs. Dependency and tool pins are unchanged.
+- Publish locks the tenant row, checks the SHA-256 of the original request, and inserts the event and eligible deliveries in one transaction. The stored envelope uses the DB transaction timestamp and preserves JSON number precision. Status 202 is written after commit. Delivery and attempt cursors are bound to tenant and filters or parent delivery. Get endpoints expose metadata only.
+- Rechecked M1 on its exported source with Linux make check and Windows go test -tags=integration -count=1 -run TestTenantAccess ./cmd/relay-admin. Both exited 0.
+- On Windows, go test -race -tags=integration -count=1 -timeout=3m ./cmd/relay-admin exited 0. The suite covers 50 concurrent identical publishes, byte mismatch, zero subscribers, disabled endpoints, shared tenant locking, rollback at commit, discarded response and same-key retry, metadata projections, pagination and tenant foreign keys. The commit failure is injected with a deferred trigger on disposable PostgreSQL. The lost response test simulates a failed write after independent verification of committed rows. It does not induce an ambiguous COMMIT connection failure.
+- go vet -tags=integration ./..., golangci-lint run --build-tags=integration ./..., and govulncheck -tags=integration ./... exited 0. No lint issues or vulnerabilities were reported. HTTP unit tests cover 256 KiB accepted and 256 KiB plus one byte rejected.
+- Linux make check on an exported source tree exited 0, including format, sqlc generation drift, vet/lint, unit/race, vulnerability scan, build and module verification. Windows mingw32-make test-integration exited 0, including PostgreSQL 18.7, blank Compose migration, repeat migration, unauthenticated API, health and shutdown. Remote GitHub Actions was not run. No remotes are configured. M3 follows on dev.

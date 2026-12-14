@@ -1,8 +1,8 @@
 # Relay — Reliable Webhook Delivery Platform
 
-M1 menyediakan CLI pengelolaan tenant dan API key, serta API untuk membuat, melihat, dan menonaktifkan endpoint. Worker hanya melayani pemeriksaan kesehatan. Belum ada penerimaan event atau pengiriman webhook.
+M2 menambahkan penerimaan event dan penyimpanan delivery untuk endpoint yang berlangganan. Worker hanya melayani pemeriksaan kesehatan. Pengiriman webhook belum aktif.
 
-## Menjalankan M1 secara lokal
+## Menjalankan Relay secara lokal
 
 Gunakan Docker dengan container Linux, Compose yang mendukung `!override`, OpenSSL dan shell POSIX. Jalankan dari root proyek. Contoh ini membuat kredensial acak untuk database baru dan menolak menimpa file yang ada. Untuk volume M0, ikuti [panduan upgrade](docs/runbooks/OPERATIONS.md) terlebih dahulu.
 
@@ -46,6 +46,13 @@ Kirim `Authorization: Bearer <token>` ke `http://127.0.0.1:8080`. Gunakan hanya 
 | GET | /v1/endpoints?limit=50 | 200 dengan items dan next_cursor |
 | GET | /v1/endpoints/{id} | 200 tanpa secret |
 | DELETE | /v1/endpoints/{id} | 204, menonaktifkan tanpa menghapus riwayat |
+| POST | /v1/events | 202 setelah event dan seluruh delivery tersimpan |
+| GET | /v1/events/{id} | Metadata event tanpa payload |
+| GET | /v1/deliveries | Daftar delivery dengan filter opsional `state` dan `event_id` |
+| GET | /v1/deliveries/{id} | Metadata delivery |
+| GET | /v1/deliveries/{id}/attempts | Riwayat percobaan. Kosong untuk delivery baru di M2 |
+
+Untuk publish, kirim `Idempotency-Key` bersama JSON seperti `{"type":"order.created","data":{"order_id":"ord_123"}}`. Simpan kunci dan byte request untuk percobaan ulang. Kunci dan body yang sama mengembalikan ID dan jumlah delivery semula. Perubahan byte, termasuk spasi, menghasilkan 409 untuk kunci yang sama. Event tanpa endpoint yang cocok tetap mendapat 202 dengan `delivery_count: 0`.
 
 Contoh body POST dengan `Content-Type: application/json`. Ganti host dengan domain publik yang Anda kelola. Registrasi tidak melakukan resolusi DNS atau pengiriman HTTP.
 
@@ -55,7 +62,7 @@ Contoh body POST dengan `Content-Type: application/json`. Ganti host dengan doma
 
 API hanya menerima HTTPS port 443 sebagai tujuan. Maksimal 50 tipe unik per endpoint dan 100 endpoint aktif per tenant. URL bersifat permanen. Untuk menggantinya, daftarkan endpoint baru lalu nonaktifkan yang lama. Simpan `signing_secret` dari respons 201. Jangan meletakkan kredensial di URL karena metadata URL bisa dibaca kembali oleh tenant.
 
-Compose tidak memublikasikan PostgreSQL atau listener kesehatan. Di loopback setiap container, `/healthz` menandakan proses hidup. `/readyz` pada API memeriksa DB dan migrasi M1, sedangkan worker tetap 503. Hentikan stack dengan `docker compose down`. Pertahankan `.env`, master key, dan volume database untuk penggunaan berikutnya.
+Compose tidak memublikasikan PostgreSQL atau listener kesehatan. Di loopback setiap container, `/healthz` menandakan proses hidup. `/readyz` pada API memeriksa DB dan migrasi M2, sedangkan worker tetap 503. Hentikan stack dengan `docker compose down`. Pertahankan `.env`, master key, dan volume database untuk penggunaan berikutnya.
 
 
 ## Verifikasi

@@ -21,7 +21,7 @@ proceeding. Never drop roles or remove the volume to retry. Local Compose runs
 `migrate --local-grants` after role bootstrap. It reapplies the limited grants
 in cmd/relay-admin/grants.sql even when Goose has nothing left to apply.
 Outside Compose, `migrate` does not grant permissions. Assign equivalent
-privileges to separately provisioned roles. Schema version 2 is required.
+privileges to separately provisioned roles. The API requires schema version 3.
 The API pool has 20 connections, admin operations have two. RELAY_DB_TIMEOUT
 defaults to 5s (1ms to 10s) for the API request context, pool acquisition,
 connection and statement limits. The health listener remains loopback-only.
@@ -34,6 +34,24 @@ secret and increments its signing version in one transaction. No dual signing
 or master-key re-encryption is provided. Preserve the original master key and
 ID for restores. Access to the Docker daemon implies access to local secrets.
 Do not use the development network or plaintext DB URLs in production.
+
+## Upgrade from M1 to M2
+
+Back up the database and retain the existing role credentials and master key.
+For local Compose, stop the old API and worker, rebuild the migration image,
+and run the migrator before starting the new API and worker.
+
+```sh
+docker compose stop api worker
+docker compose build migrate
+docker compose run --rm migrate
+docker compose up -d --wait --wait-timeout 90 api worker
+```
+
+Migration 00003 adds the event and delivery tables. Existing roles can be
+reused. Outside Compose, apply the M2 grants after migration and before starting
+the API. Jobs remain pending in M2. The publish admission limits are scheduled
+for M5, so keep ingestion limited to development traffic.
 
 ## Configuration and startup
 

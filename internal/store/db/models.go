@@ -16,6 +16,39 @@ type ApiKey struct {
 	RevokedAt   pgtype.Timestamptz
 }
 
+type Delivery struct {
+	ID             pgtype.UUID
+	TenantID       pgtype.UUID
+	EventID        pgtype.UUID
+	EndpointID     pgtype.UUID
+	Generation     int32
+	State          string
+	AttemptCount   int32
+	MaxAttempts    int32
+	NextAttemptAt  pgtype.Timestamptz
+	ExpiresAt      pgtype.Timestamptz
+	LeaseToken     pgtype.UUID
+	LeaseExpiresAt pgtype.Timestamptz
+	LastErrorCode  pgtype.Text
+	TerminalAt     pgtype.Timestamptz
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+}
+
+type DeliveryAttempt struct {
+	ID         pgtype.UUID
+	TenantID   pgtype.UUID
+	DeliveryID pgtype.UUID
+	AttemptNo  int32
+	LeaseToken pgtype.UUID
+	StartedAt  pgtype.Timestamptz
+	FinishedAt pgtype.Timestamptz
+	Outcome    string
+	HttpStatus pgtype.Int4
+	ErrorCode  pgtype.Text
+	DurationMs pgtype.Int4
+}
+
 type Endpoint struct {
 	ID                pgtype.UUID
 	TenantID          pgtype.UUID
@@ -33,6 +66,18 @@ type EndpointSubscription struct {
 	TenantID   pgtype.UUID
 	EndpointID pgtype.UUID
 	EventType  string
+}
+
+type Event struct {
+	ID                   pgtype.UUID
+	TenantID             pgtype.UUID
+	IdempotencyKey       string
+	RequestHash          []byte
+	EventType            string
+	OccurredAt           pgtype.Timestamptz
+	Body                 []byte
+	InitialDeliveryCount int32
+	CreatedAt            pgtype.Timestamptz
 }
 
 type Tenant struct {

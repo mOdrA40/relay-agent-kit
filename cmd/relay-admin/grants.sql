@@ -12,3 +12,13 @@ GRANT INSERT (tenant_id, token_digest), SELECT (id, tenant_id, revoked_at), UPDA
 GRANT SELECT (id, tenant_id, signing_key_version),
       UPDATE (signing_key_version, master_key_id, encrypted_secret, nonce)
       ON endpoints TO relay_admin;
+GRANT INSERT (tenant_id, idempotency_key, request_hash, event_type, body, initial_delivery_count),
+      SELECT (id, tenant_id, idempotency_key, request_hash, event_type, occurred_at, created_at, initial_delivery_count)
+      ON events TO relay_api;
+GRANT INSERT (tenant_id, event_id, endpoint_id),
+      SELECT (id, tenant_id, event_id, endpoint_id, generation, state, attempt_count,
+              max_attempts, next_attempt_at, last_error_code, created_at, updated_at)
+      ON deliveries TO relay_api;
+GRANT SELECT (id, tenant_id, delivery_id, attempt_no, started_at, finished_at,
+              outcome, http_status, error_code, duration_ms)
+      ON delivery_attempts TO relay_api;

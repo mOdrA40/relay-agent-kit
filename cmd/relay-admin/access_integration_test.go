@@ -87,6 +87,11 @@ func testDB(t *testing.T, ctx context.Context) (*pgxpool.Pool, string, string) {
 	if store.New(pool).Ready(ctx) == nil {
 		t.Fatal("old schema reported ready")
 	}
+	_, err = provider.UpTo(ctx, 2)
+	requireOK(t, err)
+	if store.New(pool).Ready(ctx) == nil {
+		t.Fatal("M1 schema reported ready before ingestion migration")
+	}
 	var logs bytes.Buffer
 	for i := 0; i < 2; i++ {
 		if run(ctx, []string{"migrate", "--local-grants"}, dsn, slog.New(slog.NewTextHandler(&logs, nil))) != 0 {

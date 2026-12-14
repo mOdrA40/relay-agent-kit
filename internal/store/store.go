@@ -81,14 +81,14 @@ func (s *Store) Ready(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	const query = `SELECT EXISTS (
-		SELECT 1 FROM public.goose_db_version WHERE version_id = 2 AND is_applied
+		SELECT 1 FROM public.goose_db_version WHERE version_id = 3 AND is_applied
 	)`
 	var applied bool
 	if err := s.pool.QueryRow(ctx, query).Scan(&applied); err != nil {
 		return fmt.Errorf("check migration: %w", err)
 	}
 	if !applied {
-		return errors.New("tenant migration missing")
+		return errors.New("ingestion migration missing")
 	}
 	return nil
 }
