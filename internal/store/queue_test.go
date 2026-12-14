@@ -27,6 +27,11 @@ func TestQueueInputBounds(t *testing.T) {
 	if _, _, err := s.Dispatchable(t.Context(), Claim{}, -time.Second); err == nil {
 		t.Fatal("negative dispatch margin accepted")
 	}
+	for _, margin := range []time.Duration{-time.Nanosecond, 24*time.Hour + time.Nanosecond} {
+		if _, err := s.SigningSnapshot(t.Context(), Claim{}, margin); err == nil {
+			t.Fatal("invalid signing snapshot margin accepted")
+		}
+	}
 	if applied, err := s.Finalize(t.Context(), Claim{}, Result{Outcome: "ambiguous"}); err == nil || applied {
 		t.Fatal("only the lease reaper can record ambiguous attempts")
 	}

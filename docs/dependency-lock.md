@@ -39,7 +39,8 @@ Docker Hub manifest list digests resolved with docker buildx imagetools inspect:
 
 The tools target uses Linux amd64 release archives checked against upstream
 SHA-256 values in Dockerfile and Go checksum verification for govulncheck.
-The final scratch image contains only the three static binaries. Docker Engine
+The final scratch image contains the three static binaries and the CA bundle
+copied from the pinned builder image. Docker Engine
 29.10.1 and Compose 5.8.1 were observed locally. Compose must support
 `!override`, `!reset` and `up --wait`. Host tools and GitHub runner images
 are environment prerequisites. The vulnerability database is intentionally live.

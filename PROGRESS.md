@@ -1,6 +1,6 @@
 # Implementation progress
 
-Status as of 2026-12-14: M3 verified locally. Queue processing is exercised with simulated transport. Outbound delivery is pending.
+Status as of 2026-12-14: M4 verified locally. Guarded dispatch is available via explicit opt-in. Local Compose remains health-only.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
@@ -8,7 +8,7 @@ Status as of 2026-12-14: M3 verified locally. Queue processing is exercised with
 | M1 Persistence + tenants | PASS | Linux make check and PostgreSQL integration passed. Windows native race linker limitation below. |
 | M2 Ingestion + fan-out | PASS | Linux make check and PostgreSQL 18.7 integration passed |
 | M3 Delivery + recovery | PASS | Linux make check, PostgreSQL 18.7 race suite and Compose passed |
-| M4 Secure outbound + signing | Pending | M3; real outbound remains disabled until M4 |
+| M4 Secure outbound + signing | PASS | Linux make check, TLS fixtures, PostgreSQL race tests and Compose passed |
 | M5 Retry + replay + quotas | Pending | M4 |
 | M6 Observability + operational hardening | Pending | M5 |
 | M7 Verification + release | Pending | M6 |
@@ -63,3 +63,12 @@ Status as of 2026-12-14: M3 verified locally. Queue processing is exercised with
 - Tagged vet, lint, govulncheck and the tagged simulation build exited 0. Lint reported zero issues and govulncheck reported no vulnerabilities.
 - Linux `make check` from an isolated source export exited 0, including generation drift, format, vet/lint, unit/race, vulnerability scan, build and module verification. Windows `go test -race -tags=integration -count=1 -timeout=3m ./cmd/relay-admin` exited 0 (61.932s). It covered 10 simultaneous claimers, a locked row skipped during claim, rollback on claim commit failure, recovery of reserved and sent-but-unfinalized attempts, stable event ID and bytes, stale and foreign fencing, expiry, disabled endpoints and draining a committed attempt. Crash tests stop at operation boundaries and advance DB leases. They do not kill an OS process.
 - Windows `mingw32-make test-integration` exited 0. Compose verified migration, liveness, shutdown, a NOLOGIN worker role and rejection of simulation by the standard image. Remote GitHub Actions and production dispatch were not exercised. M4 is the next milestone on dev.
+
+### 2026-12-14 — M4 Secure outbound transport and webhook signing
+
+- Continued on dev from 9de7eb3. Re-ran the M3 PostgreSQL worker race tests from a clean export with `go test -race -tags=integration -count=1 -run '^TestWorker' ./cmd/relay-admin`, exit 0.
+- Added HTTPS transport and signing, an atomic lease-scoped signing snapshot, worker wiring, CA roots from the pinned builder image, and egress and rotation instructions. No migration or dependency change. The existing tenant-scoped CLI rotates the signing secret atomically and dispatch uses the version read from the database.
+- Enabled explicit `relay-worker dispatch` with the dedicated role in configured environments. Compose remains health-only with a NOLOGIN worker role. The transport applies HTTPS/443, verifies TLS against the original host, validates all resolved addresses and pins one literal, blocks configured CIDRs, ignores proxies, does not follow redirects or reuse connections, and bounds headers and response-body reads.
+- The official Standard Webhooks PHP vector and an independent HMAC reference passed. Local TLS and resolver fixtures exercised URL/DNS policy, changing DNS answers, TLS name mismatch, redirect and proxy controls, exact stored body, timestamp refresh, response bounds, and sanitized transport errors. No network requests to public receivers. The fixture deliberately maps the validated literal to a local test socket using private test dependencies.
+- Tagged vet, lint and govulncheck exited 0. Lint reported zero issues and govulncheck reported no vulnerabilities. Production egress firewall and actual public delivery were not exercised.
+- Linux `make check` on a clean export exited 0, including generation drift, vet and lint, unit and race, build and module verification. Windows `go test -race -tags=integration -count=1 -timeout=3m ./cmd/relay-admin` exited 0 (64.869s). The rotation suite verified that an already-claimed delivery reads the new key and that stale, disabled, foreign and insufficient lease claims cannot read signing material. Windows `mingw32-make test-integration` exited 0 and built the scratch image with CA roots. GitHub Actions remote was not run. M5 follows on dev.

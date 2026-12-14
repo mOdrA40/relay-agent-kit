@@ -1,5 +1,36 @@
 # Operations runbook (implementation target)
 
+## M4 guarded dispatch
+
+Before enabling dispatch, place the worker on a network that restricts egress.
+Permit TCP 443 only to approved public destinations. Block internal, private,
+link-local, metadata and organization service networks at the firewall. Allow
+database and DNS traffic only to their explicitly approved hosts and ports.
+Check the effective IPv4 and IPv6 policies, including routes through gateways
+or other containers. Use `RELAY_EGRESS_DENY_CIDRS` for additional organization
+ranges, as a comma-separated list of canonical prefixes. This supplements the
+firewall. Egress rules are deployment-specific and are not verified by local CI.
+
+Run the local grant step on upgrade to grant access to the signing columns, or
+apply equivalent grants in a separately managed deployment. Provision a
+dedicated, least-privilege database login for the dispatch process. Inject its
+`DATABASE_URL`, `RELAY_MASTER_KEY_B64` and `RELAY_MASTER_KEY_ID` via private
+deployment configuration. Start `relay-worker dispatch` explicitly after
+provisioning. The local Compose worker stays on its internal network and the
+`relay_worker` role remains NOLOGIN there. Readiness on the private listener
+checks PostgreSQL and schema version.
+
+Schedule signing secret rotation in a maintenance window. The CLI commits
+the new signing version atomically. The sender emits one signature per
+request. A worker that already read the old secret may still use it, so
+receivers should be ready to verify either key during the transition when
+possible. If a receiver can only use one key, pause dispatch and drain in-flight
+work before rotating, update the receiver, then restart. Preserve the event ID
+and verify the exact raw request bytes. Deduplicate within the subscription
+scope and enforce a timestamp tolerance on the receiver.
+
+Retry-After and production admission limits are scheduled for M5.
+
 ## M3 worker and local upgrade
 
 The standard Compose worker stays in health-only mode. M3 changes queries

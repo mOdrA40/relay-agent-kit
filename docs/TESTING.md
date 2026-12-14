@@ -1,5 +1,10 @@
 # Verification strategy
 
+M4 uses official signing vectors, independent HMAC checks, controlled resolver
+and dialer fakes, and an isolated TLS receiver. PostgreSQL tests verify the
+current secret version after rotation and ensure stale, disabled and foreign
+claims cannot read signing material. CI sends no requests to public receivers.
+
 M3 exercises T04–T08 with PostgreSQL 18.7. Crash cases stop at the operation
 boundary and advance the lease on the disposable database. The worker-loop
 test observes committed attempt history from a separate connection before a

@@ -1,6 +1,6 @@
 # Relay — Reliable Webhook Delivery Platform
 
-M3 menambahkan worker dengan lease, riwayat percobaan, dan pemulihan pekerjaan kedaluwarsa. Pengiriman keluar tetap dinonaktifkan. Worker pada image Compose standar hanya melayani pemeriksaan kesehatan.
+M4 menambahkan pengiriman HTTPS yang ditandatangani dan memvalidasi alamat tujuan setiap percobaan. Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Gunakan perintah worker `dispatch` hanya di lingkungan yang menerapkan pembatasan egress sesuai [runbook](docs/runbooks/OPERATIONS.md).
 
 ## Menjalankan Relay secara lokal
 

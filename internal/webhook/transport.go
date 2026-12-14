@@ -1,0 +1,166 @@
+package webhook
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	attemptTimeout = 10 * time.Second
+	connectTimeout = 3 * time.Second
+	responseLimit  = 4 << 10
+)
+
+// ErrDestination reports a destination that cannot be used under the security policy.
+var ErrDestination = errors.New("webhook destination rejected")
+
+var errSend = errors.New("webhook transport failed")
+
+type Sender struct {
+	denied []netip.Prefix
+
+	// These dependencies are private. The production constructor uses system
+	// trust roots and a real dialer. Tests can route pinned sockets to fixtures.
+	lookup func(context.Context, string, string) ([]netip.Addr, error)
+	dial   func(context.Context, string, string) (net.Conn, error)
+	now    func() time.Time
+	roots  *x509.CertPool
+}
+
+func NewSender(denied []netip.Prefix) (*Sender, error) {
+	denied = slices.Clone(denied)
+	for i, prefix := range denied {
+		if !prefix.IsValid() {
+			return nil, errors.New("invalid webhook deny prefix")
+		}
+		if prefix.Addr().Is4In6() {
+			if prefix.Bits() < 96 {
+				return nil, errors.New("invalid webhook deny prefix")
+			}
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		denied[i] = prefix.Masked()
+	}
+	resolver := &net.Resolver{PreferGo: true, StrictErrors: true}
+	dialer := &net.Dialer{Timeout: connectTimeout, KeepAlive: -1}
+	return &Sender{denied: denied, lookup: resolver.LookupNetIP, dial: dialer.DialContext, now: time.Now}, nil
+}
+
+func (s *Sender) dialPinned(ctx context.Context, expected, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || network != "tcp" || port != "443" || !strings.EqualFold(host, expected) {
+		return nil, ErrDestination
+	}
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	var addresses []netip.Addr
+	if literal, err := netip.ParseAddr(expected); err == nil {
+		addresses = []netip.Addr{literal}
+	} else {
+		// Force an absolute name. The only later socket operation uses a literal.
+		addresses, err = s.lookup(ctx, "ip", expected+".")
+		if err != nil {
+			if len(addresses) != 0 {
+				return nil, ErrDestination
+			}
+			return nil, errSend
+		}
+	}
+	if len(addresses) == 0 {
+		return nil, ErrDestination
+	}
+	var chosen netip.Addr
+	for _, addr := range addresses {
+		ip := addr.Unmap()
+		if addr.Zone() != "" || !publicLiteral(ip) {
+			return nil, ErrDestination
+		}
+		for _, prefix := range s.denied {
+			if prefix.Contains(ip) {
+				return nil, ErrDestination
+			}
+		}
+		if !chosen.IsValid() {
+			chosen = ip
+		}
+	}
+	conn, err := s.dial(ctx, "tcp", net.JoinHostPort(chosen.String(), "443"))
+	if err != nil {
+		return nil, errSend
+	}
+	return conn, nil
+}
+
+// Send issues one signed HTTPS request. Only status and sanitized errors
+// cross the transport boundary. Body bytes are sent exactly as stored.
+func (s *Sender) Send(parent context.Context, rawURL, eventID string, body, secret []byte) (int, error) {
+	if ValidateURL(rawURL) != nil {
+		return 0, ErrDestination
+	}
+	if len(secret) != 32 {
+		return 0, ErrDestination
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return 0, ErrDestination
+	}
+	host := u.Hostname()
+	ctx, cancel := context.WithTimeout(parent, attemptTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(body))
+	if err != nil {
+		return 0, ErrDestination
+	}
+	unix := s.now().Unix()
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Webhook-Id", eventID)
+	req.Header.Set("Webhook-Timestamp", strconv.FormatInt(unix, 10))
+	req.Header.Set("Webhook-Signature", signature(secret, eventID, unix, body))
+
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	transport := &http.Transport{
+		Protocols: protocols,
+		DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
+			// This transport is private to the request. Bind cancellation to
+			// it explicitly even when net/http starts a detached speculative dial.
+			return s.dialPinned(ctx, host, network, address)
+		},
+		TLSClientConfig:        &tls.Config{ServerName: host, RootCAs: s.roots, MinVersion: tls.VersionTLS12},
+		TLSHandshakeTimeout:    connectTimeout,
+		ResponseHeaderTimeout:  connectTimeout,
+		MaxResponseHeaderBytes: 16 << 10,
+		DisableKeepAlives:      true,
+		DisableCompression:     true,
+	}
+	defer transport.CloseIdleConnections()
+	// RoundTrip does not interpret Location, follow redirects, retain cookies,
+	// or apply a proxy policy. The transport has no proxy and only one request.
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		var cert *tls.CertificateVerificationError
+		var header tls.RecordHeaderError
+		var alert tls.AlertError
+		if errors.Is(err, ErrDestination) || errors.As(err, &cert) || errors.As(err, &header) || errors.As(err, &alert) {
+			return 0, ErrDestination
+		}
+		return 0, errSend
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// The response status already establishes the outcome. A delayed or
+	// truncated body cannot turn an acknowledged response into a retry.
+	_, _ = io.CopyN(io.Discard, resp.Body, responseLimit)
+	return resp.StatusCode, nil
+}

@@ -23,7 +23,8 @@ GRANT SELECT (id, tenant_id, delivery_id, attempt_no, started_at, finished_at,
               outcome, http_status, error_code, duration_ms)
       ON delivery_attempts TO relay_api;
 GRANT SELECT (version_id, is_applied) ON goose_db_version TO relay_worker;
-GRANT SELECT (id, tenant_id, enabled) ON endpoints TO relay_worker;
+GRANT SELECT (id, tenant_id, enabled, url, signing_key_version, master_key_id, encrypted_secret, nonce)
+      ON endpoints TO relay_worker;
 GRANT SELECT (id, tenant_id, body) ON events TO relay_worker;
 GRANT SELECT (id, tenant_id, event_id, endpoint_id, state, attempt_count, max_attempts,
               next_attempt_at, expires_at, lease_token, lease_expires_at),

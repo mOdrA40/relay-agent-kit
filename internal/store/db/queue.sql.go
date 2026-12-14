@@ -281,6 +281,54 @@ func (q *Queries) FinishDeliveryAttempt(ctx context.Context, arg FinishDeliveryA
 	return result.RowsAffected(), nil
 }
 
+const loadSigningSnapshot = `-- name: LoadSigningSnapshot :one
+SELECT e.url, e.master_key_id, e.signing_key_version, e.nonce, e.encrypted_secret
+FROM deliveries d
+JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
+WHERE d.tenant_id = $1 AND d.id = $2
+  AND d.event_id = $3 AND d.endpoint_id = $4
+  AND d.state = 'in_flight' AND d.lease_token = $5
+  AND e.enabled AND least(d.lease_expires_at, d.expires_at) >
+      clock_timestamp() + $6::bigint * interval '1 millisecond'
+`
+
+type LoadSigningSnapshotParams struct {
+	TenantID   pgtype.UUID
+	ID         pgtype.UUID
+	EventID    pgtype.UUID
+	EndpointID pgtype.UUID
+	Token      pgtype.UUID
+	MinimumMs  int64
+}
+
+type LoadSigningSnapshotRow struct {
+	Url               string
+	MasterKeyID       string
+	SigningKeyVersion int32
+	Nonce             []byte
+	EncryptedSecret   []byte
+}
+
+func (q *Queries) LoadSigningSnapshot(ctx context.Context, arg LoadSigningSnapshotParams) (LoadSigningSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, loadSigningSnapshot,
+		arg.TenantID,
+		arg.ID,
+		arg.EventID,
+		arg.EndpointID,
+		arg.Token,
+		arg.MinimumMs,
+	)
+	var i LoadSigningSnapshotRow
+	err := row.Scan(
+		&i.Url,
+		&i.MasterKeyID,
+		&i.SigningKeyVersion,
+		&i.Nonce,
+		&i.EncryptedSecret,
+	)
+	return i, err
+}
+
 const lockInFlight = `-- name: LockInFlight :one
 SELECT id FROM deliveries
 WHERE tenant_id = $1 AND id = $2

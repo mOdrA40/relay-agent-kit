@@ -42,6 +42,16 @@ WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.id = sqlc.arg(id)
   AND least(d.lease_expires_at, d.expires_at) >
       clock_timestamp() + sqlc.arg(minimum_ms)::bigint * interval '1 millisecond';
 
+-- name: LoadSigningSnapshot :one
+SELECT e.url, e.master_key_id, e.signing_key_version, e.nonce, e.encrypted_secret
+FROM deliveries d
+JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
+WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.id = sqlc.arg(id)
+  AND d.event_id = sqlc.arg(event_id) AND d.endpoint_id = sqlc.arg(endpoint_id)
+  AND d.state = 'in_flight' AND d.lease_token = sqlc.arg(token)
+  AND e.enabled AND least(d.lease_expires_at, d.expires_at) >
+      clock_timestamp() + sqlc.arg(minimum_ms)::bigint * interval '1 millisecond';
+
 -- name: LockInFlight :one
 SELECT id FROM deliveries
 WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id)

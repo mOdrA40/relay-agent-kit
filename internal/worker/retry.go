@@ -1,9 +1,11 @@
 package worker
 
 import (
+	"errors"
 	"time"
 
 	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/webhook"
 )
 
 // RetryDelay implements full jitter for a one-based failed attempt. sample
@@ -18,9 +20,13 @@ func RetryDelay(attempt int32, sample func(time.Duration) time.Duration) time.Du
 }
 
 // classify bounds the public audit fields independently of transport errors.
-// Retry-After and guarded transport errors are handled in later milestones.
+// Retry-After handling is scheduled for M5.
 func classify(status int, err error) store.Result {
 	switch {
+	case errors.Is(err, webhook.ErrDestination):
+		return store.Result{Outcome: "permanent", Code: "destination_policy"}
+	case errors.Is(err, errSigningKey):
+		return store.Result{Outcome: "retryable", Code: "signing_key_unavailable"}
 	case err != nil:
 		return store.Result{Outcome: "retryable", Code: "transport_error"}
 	case status >= 200 && status < 300:

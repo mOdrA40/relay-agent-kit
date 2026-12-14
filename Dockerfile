@@ -19,5 +19,6 @@ RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -o /out/ ./cm
 
 FROM scratch
 COPY --from=build /out/ /bin/
+COPY --from=base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 USER 65532:65532
 CMD ["/bin/relay-api"]

@@ -146,9 +146,9 @@ func (w *Worker) process(work context.Context, claim store.Claim) bool {
 		ctx, cancel = context.WithTimeout(work, w.cfg.SendTimeout)
 		status, sendErr := w.transport.Send(ctx, claim)
 		cancel()
-		// Forced shutdown after Send starts leaves the outcome ambiguous.
-		// Leave the lease for the reaper to account for that attempt.
-		if work.Err() != nil {
+		// Let the reaper account for an interrupted send or a claim that
+		// lost eligibility between the first check and the signing read.
+		if work.Err() != nil || errors.Is(sendErr, store.ErrDispatchUnavailable) {
 			return false
 		}
 		result = classify(status, sendErr)
