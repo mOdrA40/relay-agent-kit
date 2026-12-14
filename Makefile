@@ -32,6 +32,7 @@ test-race:
 	go test -race -count=1 ./...
 
 test-integration:
+	TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration -count=1 -timeout=3m ./...
 	sh tests/integration/m0.sh "$(MAKE)"
 
 vuln:

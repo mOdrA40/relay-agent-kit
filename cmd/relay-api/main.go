@@ -12,10 +12,15 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := health.Run(ctx, os.Getenv("RELAY_METRICS_ADDR"), os.Args[1:])
+	var err error
+	if len(os.Args) > 1 {
+		err = health.Run(ctx, os.Getenv("RELAY_METRICS_ADDR"), os.Args[1:])
+	} else {
+		err = start(ctx)
+	}
 	stop()
 	if err != nil {
-		slog.Error("API health command failed")
+		slog.Error("API startup or shutdown failed")
 		os.Exit(1)
 	}
 }

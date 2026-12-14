@@ -1,30 +1,62 @@
 # Relay — Reliable Webhook Delivery Platform
 
-Fondasi M0 menyediakan tiga program Go. `relay-api` dan `relay-worker` hanya melayani pemeriksaan kesehatan privat. `relay-admin migrate` menjalankan migrasi awal Goose. Belum ada endpoint bisnis, tenant, pemrosesan antrean, atau pengiriman webhook.
+M1 menyediakan CLI pengelolaan tenant dan API key, serta API untuk membuat, melihat, dan menonaktifkan endpoint. Worker hanya melayani pemeriksaan kesehatan. Belum ada penerimaan event atau pengiriman webhook.
 
-## Menjalankan M0 secara lokal
+## Menjalankan M1 secara lokal
 
-Gunakan Docker dengan container Linux, Compose yang mendukung `!override`, OpenSSL dan shell POSIX, misalnya Git Bash. Jalankan dari root proyek. Contoh ini membuat kredensial lokal sekali dan menolak menimpa file yang ada.
+Gunakan Docker dengan container Linux, Compose yang mendukung `!override`, OpenSSL dan shell POSIX. Jalankan dari root proyek. Contoh ini membuat kredensial acak untuk database baru dan menolak menimpa file yang ada. Untuk volume M0, ikuti [panduan upgrade](docs/runbooks/OPERATIONS.md) terlebih dahulu.
 
 ```sh
 ( set -euC
   umask 077
-  db=$(openssl rand -hex 32)
-  migration=$(openssl rand -hex 32)
-  printf 'POSTGRES_PASSWORD=%s\nMIGRATION_PASSWORD=%s\n' "$db" "$migration" > .env
+  {
+    for name in POSTGRES_PASSWORD MIGRATION_PASSWORD API_PASSWORD ADMIN_PASSWORD; do
+      password=$(openssl rand -hex 32)
+      printf '%s=%s\n' "$name" "$password"
+    done
+    printf 'RELAY_MASTER_KEY_ID=local-1\n'
+    printf 'RELAY_MASTER_KEY_B64='
+    openssl rand -base64 32
+  } > .env
 )
 docker compose config -q
 docker compose build migrate
 docker compose up -d --wait --wait-timeout 90 api worker
-docker compose ps -a
-docker compose logs migrate
 make smoke
-docker compose down
+docker compose run --rm --no-deps admin tenant create "Toko lokal"
 ```
 
-Compose membuat database persisten tanpa port publik. Simpan `.env` bersama lingkungan lokal. Mengganti isi file tidak mengubah password role dalam volume yang sudah ada. Hindari mencetak konfigurasi terurai yang memuat rahasia. Hanya migrator menerima URL database. Koneksi tanpa TLS dalam contoh ini terbatas pada jaringan internal Compose lokal.
+Salin UUID tenant ke perintah berikut. Jalankan di terminal interaktif. Perintah `key create` menampilkan UUID key dan token `rlk_` satu kali, dipisahkan spasi. Simpan token secara aman.
 
-Status `healthy` hanya menandakan proses hidup. Di dalam masing-masing container, `GET /healthz` memberi 200 dan `GET /readyz` selalu 503 sampai ada pemeriksaan database dan migrasi. Untuk mencoba di host, jalankan `go run ./cmd/relay-api` lalu akses `http://127.0.0.1:9090/healthz`. Gunakan `RELAY_METRICS_ADDR=127.0.0.1:9091` untuk worker bila keduanya berjalan di host. CLI mandiri memerlukan `DATABASE_URL` khusus migrasi dan perintah `go run ./cmd/relay-admin migrate`.
+```sh
+docker compose run --rm --no-deps admin key create TENANT_UUID
+docker compose run --rm --no-deps admin endpoint rotate-secret TENANT_UUID ENDPOINT_UUID
+docker compose run --rm --no-deps admin key revoke TENANT_UUID KEY_UUID
+```
+
+Gunakan rotasi hanya untuk endpoint yang sudah ada dan cabut key saat tidak lagi diperlukan. CLI menolak pembuatan key dan rotasi bila stdout bukan terminal. Bila hasil tidak diterima setelah commit, cabut key terkait atau rotasi ulang secret.
+
+### API lokal
+
+Kirim `Authorization: Bearer <token>` ke `http://127.0.0.1:8080`. Gunakan hanya kredensial uji lokal. Untuk deployment, terminasi TLS di reverse proxy tepercaya wajib. [Kontrak HTTP](docs/contracts/API.md) merinci bentuk respons dan error.
+
+| Metode | Path | Hasil |
+|---|---|---|
+| POST | /v1/endpoints | 201 dan signing secret sekali |
+| GET | /v1/endpoints?limit=50 | 200 dengan items dan next_cursor |
+| GET | /v1/endpoints/{id} | 200 tanpa secret |
+| DELETE | /v1/endpoints/{id} | 204, menonaktifkan tanpa menghapus riwayat |
+
+Contoh body POST dengan `Content-Type: application/json`. Ganti host dengan domain publik yang Anda kelola. Registrasi tidak melakukan resolusi DNS atau pengiriman HTTP.
+
+```json
+{"url":"https://hooks.relay-demo.com/orders","event_types":["order.created"]}
+```
+
+API hanya menerima HTTPS port 443 sebagai tujuan. Maksimal 50 tipe unik per endpoint dan 100 endpoint aktif per tenant. URL bersifat permanen. Untuk menggantinya, daftarkan endpoint baru lalu nonaktifkan yang lama. Simpan `signing_secret` dari respons 201. Jangan meletakkan kredensial di URL karena metadata URL bisa dibaca kembali oleh tenant.
+
+Compose tidak memublikasikan PostgreSQL atau listener kesehatan. Di loopback setiap container, `/healthz` menandakan proses hidup. `/readyz` pada API memeriksa DB dan migrasi M1, sedangkan worker tetap 503. Hentikan stack dengan `docker compose down`. Pertahankan `.env`, master key, dan volume database untuk penggunaan berikutnya.
+
 
 ## Verifikasi
 
@@ -34,7 +66,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/src" relay-tools:m0 make check
 make test-integration
 ```
 
-Di PowerShell gunakan `docker run --rm -v "${PWD}:/src" relay-tools:m0 make check`. Untuk Git Bash di Windows gunakan `$(pwd -W)` sebagai path host bila Docker memerlukan path Windows. Image tools ditujukan untuk Linux amd64. Pengujian integrasi menggunakan GNU Make, sh, OpenSSL, Docker dan Compose di host. Ia membuat proyek terpisah dengan PostgreSQL di tmpfs, memeriksa migrasi dua kali, menjalankan smoke test dan menghentikan container uji.
+Di PowerShell gunakan `docker run --rm -v "${PWD}:/src" relay-tools:m0 make check`. Untuk Git Bash di Windows gunakan `$(pwd -W)` sebagai path host bila Docker memerlukan path Windows. Image tools ditujukan untuk Linux amd64. Pengujian integrasi memerlukan Go 1.27.5, GNU Make, sh, curl, OpenSSL, Docker dan Compose di host. Testcontainers menguji PostgreSQL 18.7, lalu Compose menguji proses sebenarnya di proyek terpisah dengan database tmpfs.
 
 Untuk menjalankan `make generate` atau `make check` langsung di host, gunakan versi di [dependency-lock](docs/dependency-lock.md), utilitas shell POSIX dan compiler C 64-bit untuk race. Di Windows gunakan `mingw32-make` bila `make` tidak tersedia, tambahkan Git usr/bin ke PATH dan set `MSYS_NO_PATHCONV=1` untuk smoke. Pastikan bin Go 1.27.5 berada di depan Go lama di PATH agar govulncheck membaca versi yang benar. Target `bench` belum tersedia sampai M7.
 

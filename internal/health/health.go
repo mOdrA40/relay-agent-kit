@@ -15,6 +15,10 @@ import (
 
 // Run serves probes, or performs the container's local liveness check.
 func Run(ctx context.Context, addr string, args []string) error {
+	return RunWithReadiness(ctx, addr, args, nil)
+}
+
+func RunWithReadiness(ctx context.Context, addr string, args []string, ready func(context.Context) error) error {
 	if addr == "" {
 		addr = "127.0.0.1:9090"
 	}
@@ -33,17 +37,22 @@ func Run(ctx context.Context, addr string, args []string) error {
 	if err != nil {
 		return fmt.Errorf("listen for health checks: %w", err)
 	}
-	return serve(ctx, listener)
+	return serve(ctx, listener, ready)
 }
 
-func handler() http.Handler {
+func handler(ready func(context.Context) error) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "ok\n")
 	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
-		// M0 has no database or migration checks yet. Fail closed.
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if ready != nil && ready(ctx) == nil {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		http.Error(w, "not ready", http.StatusServiceUnavailable)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,9 +64,9 @@ func handler() http.Handler {
 	})
 }
 
-func serve(ctx context.Context, listener net.Listener) error {
+func serve(ctx context.Context, listener net.Listener, ready func(context.Context) error) error {
 	server := &http.Server{
-		Handler:           handler(),
+		Handler:           handler(ready),
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       3 * time.Second,
 		WriteTimeout:      3 * time.Second,

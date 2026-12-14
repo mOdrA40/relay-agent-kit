@@ -3,3 +3,40 @@
 //   sqlc v1.31.1
 
 package db
+
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type ApiKey struct {
+	ID          pgtype.UUID
+	TenantID    pgtype.UUID
+	TokenDigest []byte
+	CreatedAt   pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
+}
+
+type Endpoint struct {
+	ID                pgtype.UUID
+	TenantID          pgtype.UUID
+	Url               string
+	Enabled           bool
+	SigningKeyVersion int32
+	MasterKeyID       string
+	EncryptedSecret   []byte
+	Nonce             []byte
+	CreatedAt         pgtype.Timestamptz
+	DisabledAt        pgtype.Timestamptz
+}
+
+type EndpointSubscription struct {
+	TenantID   pgtype.UUID
+	EndpointID pgtype.UUID
+	EventType  string
+}
+
+type Tenant struct {
+	ID        pgtype.UUID
+	Name      string
+	CreatedAt pgtype.Timestamptz
+}

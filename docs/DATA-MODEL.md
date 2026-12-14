@@ -1,6 +1,6 @@
 # Data model and transactions
 
-Design specification, not executed SQL. Use `timestamptz`, UUID IDs, bytea for exact body/digests/secret ciphertext, text checks for states; constraints with explicit names. Composite `(tenant_id,id)` unique keys on tenant-owned parents and composite FKs for children. Do not cascade-delete live deliveries. Keep migrations ordered, sqlc-generated queries reviewed; use DB `clock_timestamp()` for lease comparisons and `now()` for transaction time as appropriate.
+M1 implements tenants, api_keys, endpoints and endpoint_subscriptions in migration 00002. Later tables remain planned. Use `timestamptz`, UUID IDs, bytea for exact body/digests/secret ciphertext, text checks for states and explicitly named constraints. Composite `(tenant_id,id)` unique keys on tenant-owned parents and composite FKs for children. Do not cascade-delete live deliveries. Keep migrations ordered, sqlc-generated queries reviewed. Use DB `clock_timestamp()` for lease comparisons and `now()` for transaction time as appropriate.
 
 | Table | Fields / constraints |
 |---|---|

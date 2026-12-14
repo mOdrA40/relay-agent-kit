@@ -1,4 +1,4 @@
-# M0 dependency record — 2026-12-14
+# M0 and M1 dependency record — 2026-12-14
 
 The runtime module is `relay.local/relay`. Exact module checksums are in go.sum.
 Go 1.27.5 is selected by go.mod, Make and the builder. Release and support checks
@@ -9,6 +9,11 @@ used [Go history](https://go.dev/doc/devel/release#go1.27.5) and the
 |---|---|---|
 | Go | 1.27.5 | BSD-3-Clause, builder and runtime standard library |
 | [pgx](https://github.com/jackc/pgx/tree/v5.13.0) | v5.13.0 | MIT, PostgreSQL driver and sqlc types |
+| [chi](https://pkg.go.dev/github.com/go-chi/chi/v5@v5.5.0) | v5.5.0 | MIT, M1 public router |
+| [x/term](https://pkg.go.dev/golang.org/x/term@v0.47.0) | v0.47.0 | BSD-3-Clause, interactive credential output |
+| [Testcontainers and PostgreSQL module](https://pkg.go.dev/github.com/testcontainers/testcontainers-go/modules/postgres@v0.45.0) | v0.45.0 | MIT, integration builds only |
+| [Moby API](https://pkg.go.dev/github.com/moby/moby/api@v1.56.1) | v1.56.1 | Apache-2.0, test port binding only |
+| [setup-go](https://github.com/actions/setup-go/tree/v6.5.0) | v6.5.0 at 924ae3a1cded613372ab5595356fb5720e22ba16 | MIT, integration job only |
 | [Goose](https://github.com/pressly/goose/tree/v3.30.2) | v3.30.2 | MIT, embedded in relay-admin |
 | PostgreSQL | 18.7-bookworm | PostgreSQL License, local DB |
 | [sqlc](https://github.com/sqlc-dev/sqlc/releases/tag/v1.31.1) | v1.31.1 | MIT, generation only |
@@ -20,10 +25,12 @@ used [Go history](https://go.dev/doc/devel/release#go1.27.5) and the
 The go.mod indirect dependencies pgpassfile, pgservicefile, puddle, interpolate
 and multierr use MIT. x/sync and x/text use BSD-3-Clause. Checked their module
 license files. This covers M0 module selection, not a distribution license audit
-of every OS package or future dependency. No chi, pgxpool runtime, tenant
-schema, Testcontainers suite or metrics dependencies are needed for M0.
-Compose itself exercises the real one-shot migration and process lifecycle.
-Add Go integration tests when the persistence layer exists in M1.
+of every OS package or future dependency. M1 adds pgxpool from the existing
+driver and the direct modules listed above. Their module licenses were checked.
+Go 1.27.5 satisfies chi's Go 1.24 and Testcontainers' Go 1.26 requirements.
+The Testcontainers and Moby packages are excluded from application builds.
+Their transitive graph is locked by go.mod/go.sum. Full distribution license
+review remains a release task.
 
 Docker Hub manifest list digests resolved with docker buildx imagetools inspect:
 

@@ -1,5 +1,40 @@
 # Operations runbook (implementation target)
 
+## M1 local upgrade from an existing M0 volume
+
+Keep the original database and migration passwords. Back up the database.
+Add independent random hex values for API_PASSWORD and ADMIN_PASSWORD to
+the existing private .env, plus RELAY_MASTER_KEY_ID and a base64-encoded
+32-byte RELAY_MASTER_KEY_B64. Back up the master key separately from the DB.
+Do not regenerate it on restart. The init directory only runs on new volumes.
+On an M0 volume with neither new role present, run once from the project root:
+
+```sh
+docker compose up -d --wait postgres
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d relay -f /docker-entrypoint-initdb.d/02-roles.sql
+docker compose build migrate
+docker compose up -d --wait --wait-timeout 90 api worker
+```
+
+If either role already exists, inspect membership and privileges before
+proceeding. Never drop roles or remove the volume to retry. Local Compose runs
+`migrate --local-grants` after role bootstrap. It reapplies the limited grants
+in cmd/relay-admin/grants.sql even when Goose has nothing left to apply.
+Outside Compose, `migrate` does not grant permissions. Assign equivalent
+privileges to separately provisioned roles. Schema version 2 is required.
+The API pool has 20 connections, admin operations have two. RELAY_DB_TIMEOUT
+defaults to 5s (1ms to 10s) for the API request context, pool acquisition,
+connection and statement limits. The health listener remains loopback-only.
+CLI management operations have a 30s overall deadline and 5s DB deadlines.
+
+Treat the terminal as sensitive. Use `key create TENANT_UUID`, switch clients,
+then `key revoke TENANT_UUID KEY_UUID`. Keep the key UUID for revocation.
+`endpoint rotate-secret TENANT_UUID ENDPOINT_UUID` replaces the encrypted
+secret and increments its signing version in one transaction. No dual signing
+or master-key re-encryption is provided. Preserve the original master key and
+ID for restores. Access to the Docker daemon implies access to local secrets.
+Do not use the development network or plaintext DB URLs in production.
+
 ## Configuration and startup
 
 M0 creates `.env.example` with names and descriptions, no real secrets. `DATABASE_URL`, `RELAY_MASTER_KEY_B64` (32 bytes decoded; prefer secret file support), `RELAY_MASTER_KEY_ID`, `RELAY_HTTP_ADDR`, `RELAY_METRICS_ADDR`, `RELAY_WORKER_CONCURRENCY`, `RELAY_LEASE_TTL`, `RELAY_HTTP_TIMEOUT`, `RELAY_POLL_INTERVAL`, `RELAY_MAX_ATTEMPTS`, `RELAY_DELIVERY_TTL`, `RELAY_MAX_EVENTS_PER_MINUTE`, `RELAY_MAX_ACTIVE_DELIVERIES`, `RELAY_RETENTION`, `RELAY_LOG_LEVEL`, optional OTel exporter explicitly opt-in. Fail startup on invalid or missing required values; never print secret config. Defaults per ARCHITECTURE; validate lease > total request + margin. Set DB statement and pool-acquire deadlines. API binds internally behind TLS, metrics/health private.

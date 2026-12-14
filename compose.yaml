@@ -1,5 +1,5 @@
 x-relay: &relay
-  image: ${COMPOSE_PROJECT_NAME:-relay}-app:m0
+  image: ${COMPOSE_PROJECT_NAME:-relay}-app:m1
   pull_policy: never
   read_only: true
   cap_drop: [ALL]
@@ -17,9 +17,12 @@ services:
       POSTGRES_DB: relay
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?set MIGRATION_PASSWORD}
+      API_PASSWORD: ${API_PASSWORD:?set API_PASSWORD}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql
       - ./deploy/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./deploy/roles.sql:/docker-entrypoint-initdb.d/02-roles.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "relay"]
       interval: 2s
@@ -28,15 +31,35 @@ services:
   migrate:
     <<: *relay
     build: .
-    command: ["/bin/relay-admin", "migrate"]
+    command: ["/bin/relay-admin", "migrate", "--local-grants"]
     environment:
       DATABASE_URL: postgres://relay_migrate:${MIGRATION_PASSWORD:?set MIGRATION_PASSWORD}@postgres:5432/relay?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
+  admin:
+    <<: *relay
+    profiles: [admin]
+    logging:
+      driver: none
+    entrypoint: ["/bin/relay-admin"]
+    environment:
+      DATABASE_URL: postgres://relay_admin:${ADMIN_PASSWORD:?set ADMIN_PASSWORD}@postgres:5432/relay?sslmode=disable
+      RELAY_MASTER_KEY_B64: ${RELAY_MASTER_KEY_B64:?set RELAY_MASTER_KEY_B64}
+      RELAY_MASTER_KEY_ID: ${RELAY_MASTER_KEY_ID:?set RELAY_MASTER_KEY_ID}
   api:
     <<: *relay
+    networks: [default, ingress]
     command: ["/bin/relay-api"]
+    ports:
+      - "127.0.0.1:${RELAY_LOCAL_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://relay_api:${API_PASSWORD:?set API_PASSWORD}@postgres:5432/relay?sslmode=disable
+      RELAY_MASTER_KEY_B64: ${RELAY_MASTER_KEY_B64:?set RELAY_MASTER_KEY_B64}
+      RELAY_MASTER_KEY_ID: ${RELAY_MASTER_KEY_ID:?set RELAY_MASTER_KEY_ID}
+      RELAY_HTTP_ADDR: 0.0.0.0:8080
+      RELAY_METRICS_ADDR: ${RELAY_METRICS_ADDR:-127.0.0.1:9090}
+      RELAY_DB_TIMEOUT: ${RELAY_DB_TIMEOUT:-5s}
     healthcheck:
       test: ["CMD", "/bin/relay-api", "healthcheck"]
       interval: 3s
@@ -52,6 +75,10 @@ services:
       retries: 10
 
 networks:
+  ingress:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
   default:
     internal: true
 volumes:

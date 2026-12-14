@@ -4,4 +4,5 @@ services:
       - type: tmpfs
         target: /var/lib/postgresql
       - ./deploy/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./deploy/roles.sql:/docker-entrypoint-initdb.d/02-roles.sql:ro
 volumes: !reset {}

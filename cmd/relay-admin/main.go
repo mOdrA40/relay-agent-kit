@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"log/slog"
 	"net/url"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"golang.org/x/term"
 
 	"relay.local/relay/db/migrations"
 )
@@ -23,10 +25,24 @@ func main() {
 	os.Exit(code)
 }
 
+//go:embed grants.sql
+var grants string
+
 func run(parent context.Context, args []string, dsn string, log *slog.Logger) int {
-	if len(args) != 1 || args[0] != "migrate" {
-		log.Error("usage: relay-admin migrate")
-		return 2
+	local := len(args) == 2 && args[0] == "migrate" && args[1] == "--local-grants"
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	if !local && (len(args) != 1 || args[0] != "migrate") {
+		c, ok := parse(args, term.IsTerminal(int(os.Stdout.Fd())))
+		if !ok {
+			log.Error("invalid admin command or missing terminal for secret output")
+			return 2
+		}
+		if err := manage(ctx, c, dsn, os.Stdout); err != nil {
+			log.Error("admin operation failed")
+			return 1
+		}
+		return 0
 	}
 	u, err := url.Parse(dsn)
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") ||
@@ -39,8 +55,6 @@ func run(parent context.Context, args []string, dsn string, log *slog.Logger) in
 		log.Error("invalid DATABASE_URL or missing database name")
 		return 2
 	}
-	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
-	defer cancel()
 	db := stdlib.OpenDB(*cfg)
 	defer func() {
 		if err := db.Close(); err != nil {
@@ -58,6 +72,12 @@ func run(parent context.Context, args []string, dsn string, log *slog.Logger) in
 	if err != nil {
 		log.Error("database migration failed")
 		return 1
+	}
+	if local {
+		if _, err := db.ExecContext(ctx, grants); err != nil {
+			log.Error("local role grants failed")
+			return 1
+		}
 	}
 	log.Info("database migration complete", "applied", len(results))
 	return 0

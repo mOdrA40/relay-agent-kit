@@ -11,7 +11,7 @@ import (
 )
 
 func TestRoutes(t *testing.T) {
-	h := handler()
+	h := handler(nil)
 	for _, tc := range []struct {
 		method, path string
 		status       int
@@ -38,7 +38,7 @@ func TestRejectProbeBody(t *testing.T) {
 		req := httptest.NewRequest("GET", "/healthz", strings.NewReader("x"))
 		req.ContentLength = length
 		w := httptest.NewRecorder()
-		handler().ServeHTTP(w, req)
+		handler(nil).ServeHTTP(w, req)
 		if w.Code != http.StatusRequestEntityTooLarge {
 			t.Errorf("body with content length %d: status = %d, want 413", length, w.Code)
 		}
@@ -69,7 +69,7 @@ func TestProbeAndShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener) }()
+	go func() { done <- serve(ctx, listener, nil) }()
 	if err := Run(ctx, listener.Addr().String(), []string{"healthcheck"}); err != nil {
 		t.Error(err)
 	}
@@ -95,5 +95,24 @@ func TestProbeRejectsRedirect(t *testing.T) {
 	defer server.Close()
 	if err := Run(t.Context(), server.Listener.Addr().String(), []string{"healthcheck"}); err == nil {
 		t.Fatal("redirect reported healthy")
+	}
+}
+
+func TestPrivateReadiness(t *testing.T) {
+	for _, status := range []int{200, 503} {
+		h := handler(func(ctx context.Context) error {
+			if _, ok := ctx.Deadline(); !ok {
+				t.Fatal("missing deadline")
+			}
+			if status == 503 {
+				return context.DeadlineExceeded
+			}
+			return nil
+		})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/readyz", nil))
+		if w.Code != status {
+			t.Fatalf("got %d want %d", w.Code, status)
+		}
 	}
 }

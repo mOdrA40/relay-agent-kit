@@ -1,6 +1,6 @@
 # Verification strategy
 
-M0 uses `make test-integration` to test the actual Compose stack on an isolated PostgreSQL 18 tmpfs instance. The script checks the migration role, baseline version, second run, liveness and shutdown. The Go integration suite described below starts with M1. Keep the Compose check when adding the Go suite.
+`make test-integration` runs the tagged Testcontainers suite in cmd/relay-admin and a separate Compose smoke test. Testcontainers uses a loopback port with random credentials and explicit test cleanup. The Make target disables the Ryuk sidecar. Check for orphaned test containers if forcibly interrupted. Compose uses a separate tmpfs database and checks blank migration, role, repeat migration, health, unauthenticated API and shutdown. The Go tests cover a baseline upgrade, constraints, scoped credentials, encryption, rollback, disabled endpoints, pagination and concurrent admission. M2+ scenarios below remain pending.
 
 Unit tests are table-driven; inject clock/randomness and fake HTTP transport. Real PostgreSQL integration tests (Testcontainers) verify locking, constraints, transactions, migrations, and concurrent behavior. No mock DB substitutes. Use context deadlines and synchronization barriers rather than arbitrary sleeps; isolate DB per suite; clean containers. Test network via controlled fake resolver/dialer and local TLS fixture, never external services in CI.
 
