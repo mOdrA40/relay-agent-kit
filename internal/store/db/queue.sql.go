@@ -11,62 +11,91 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const beginDeliveryAttempt = `-- name: BeginDeliveryAttempt :exec
-INSERT INTO delivery_attempts (tenant_id, delivery_id, attempt_no, lease_token)
-VALUES ($1, $2, $3, $4)
+const claimDueDeliveries = `-- name: ClaimDueDeliveries :many
+WITH due AS MATERIALIZED (
+    SELECT d.tenant_id, d.id, d.next_attempt_at, e.enabled
+    FROM deliveries d
+    JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
+    WHERE d.state IN ('pending', 'retry_wait')
+      AND d.next_attempt_at <= statement_timestamp()
+      AND d.expires_at > statement_timestamp()
+      AND d.attempt_count < d.max_attempts
+    ORDER BY d.next_attempt_at, d.id
+    LIMIT $1::integer
+    FOR UPDATE OF d SKIP LOCKED
+), cancelled AS (
+    UPDATE deliveries d
+    SET state = 'cancelled', next_attempt_at = NULL,
+        last_error_code = 'endpoint_disabled', terminal_at = clock_timestamp(),
+        updated_at = clock_timestamp()
+    FROM due
+    WHERE NOT due.enabled AND d.tenant_id = due.tenant_id AND d.id = due.id
+      AND d.state IN ('pending', 'retry_wait')
+), reserved AS (
+    UPDATE deliveries d
+    SET state = 'in_flight', attempt_count = d.attempt_count + 1,
+        lease_token = gen_random_uuid(),
+        lease_expires_at = clock_timestamp() + $2::bigint * interval '1 millisecond',
+        next_attempt_at = NULL, updated_at = clock_timestamp()
+    FROM due
+    WHERE due.enabled AND d.tenant_id = due.tenant_id AND d.id = due.id
+      AND d.state IN ('pending', 'retry_wait')
+      AND d.expires_at > clock_timestamp() AND d.attempt_count < d.max_attempts
+    RETURNING d.tenant_id, d.id, d.event_id, d.endpoint_id, d.lease_token, d.attempt_count,
+              due.next_attempt_at
+), started AS (
+    INSERT INTO delivery_attempts (tenant_id, delivery_id, attempt_no, lease_token)
+    SELECT tenant_id, id, attempt_count, lease_token FROM reserved
+    RETURNING tenant_id, delivery_id
+)
+SELECT r.tenant_id, r.id, r.event_id, r.endpoint_id, r.lease_token, r.attempt_count, e.body
+FROM reserved r
+JOIN started a ON a.tenant_id = r.tenant_id AND a.delivery_id = r.id
+JOIN events e ON e.tenant_id = r.tenant_id AND e.id = r.event_id
+ORDER BY r.next_attempt_at, r.id
 `
 
-type BeginDeliveryAttemptParams struct {
-	TenantID   pgtype.UUID
-	DeliveryID pgtype.UUID
-	AttemptNo  int32
-	LeaseToken pgtype.UUID
+type ClaimDueDeliveriesParams struct {
+	BatchSize int32
+	LeaseMs   int64
 }
 
-func (q *Queries) BeginDeliveryAttempt(ctx context.Context, arg BeginDeliveryAttemptParams) error {
-	_, err := q.db.Exec(ctx, beginDeliveryAttempt,
-		arg.TenantID,
-		arg.DeliveryID,
-		arg.AttemptNo,
-		arg.LeaseToken,
-	)
-	return err
+type ClaimDueDeliveriesRow struct {
+	TenantID     pgtype.UUID
+	ID           pgtype.UUID
+	EventID      pgtype.UUID
+	EndpointID   pgtype.UUID
+	LeaseToken   pgtype.UUID
+	AttemptCount int32
+	Body         []byte
 }
 
-const cancelQueuedDelivery = `-- name: CancelQueuedDelivery :execrows
-UPDATE deliveries SET state = 'cancelled', next_attempt_at = NULL,
-    last_error_code = 'endpoint_disabled', terminal_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE tenant_id = $1 AND id = $2 AND state IN ('pending', 'retry_wait')
-`
-
-type CancelQueuedDeliveryParams struct {
-	TenantID pgtype.UUID
-	ID       pgtype.UUID
-}
-
-func (q *Queries) CancelQueuedDelivery(ctx context.Context, arg CancelQueuedDeliveryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, cancelQueuedDelivery, arg.TenantID, arg.ID)
+func (q *Queries) ClaimDueDeliveries(ctx context.Context, arg ClaimDueDeliveriesParams) ([]ClaimDueDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, claimDueDeliveries, arg.BatchSize, arg.LeaseMs)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
-}
-
-const deliveryBody = `-- name: DeliveryBody :one
-SELECT body FROM events WHERE tenant_id = $1 AND id = $2
-`
-
-type DeliveryBodyParams struct {
-	TenantID pgtype.UUID
-	ID       pgtype.UUID
-}
-
-func (q *Queries) DeliveryBody(ctx context.Context, arg DeliveryBodyParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, deliveryBody, arg.TenantID, arg.ID)
-	var body []byte
-	err := row.Scan(&body)
-	return body, err
+	defer rows.Close()
+	var items []ClaimDueDeliveriesRow
+	for rows.Next() {
+		var i ClaimDueDeliveriesRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.ID,
+			&i.EventID,
+			&i.EndpointID,
+			&i.LeaseToken,
+			&i.AttemptCount,
+			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const dispatchEnabled = `-- name: DispatchEnabled :one
@@ -96,53 +125,6 @@ func (q *Queries) DispatchEnabled(ctx context.Context, arg DispatchEnabledParams
 	var enabled bool
 	err := row.Scan(&enabled)
 	return enabled, err
-}
-
-const dueDeliveries = `-- name: DueDeliveries :many
-SELECT d.tenant_id, d.id, d.event_id, d.endpoint_id, e.enabled
-FROM deliveries d
-JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
-WHERE d.state IN ('pending', 'retry_wait')
-  AND d.next_attempt_at <= statement_timestamp()
-  AND d.expires_at > statement_timestamp()
-  AND d.attempt_count < d.max_attempts
-ORDER BY d.next_attempt_at, d.id
-LIMIT $1::integer
-FOR UPDATE OF d SKIP LOCKED
-`
-
-type DueDeliveriesRow struct {
-	TenantID   pgtype.UUID
-	ID         pgtype.UUID
-	EventID    pgtype.UUID
-	EndpointID pgtype.UUID
-	Enabled    bool
-}
-
-func (q *Queries) DueDeliveries(ctx context.Context, batchSize int32) ([]DueDeliveriesRow, error) {
-	rows, err := q.db.Query(ctx, dueDeliveries, batchSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DueDeliveriesRow
-	for rows.Next() {
-		var i DueDeliveriesRow
-		if err := rows.Scan(
-			&i.TenantID,
-			&i.ID,
-			&i.EventID,
-			&i.EndpointID,
-			&i.Enabled,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const expiredInFlight = `-- name: ExpiredInFlight :many
@@ -185,10 +167,11 @@ func (q *Queries) ExpiredInFlight(ctx context.Context, batchSize int32) ([]Expir
 	return items, nil
 }
 
-const finishDelivery = `-- name: FinishDelivery :execrows
-WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS finished)
-UPDATE deliveries d
-SET state = CASE
+const finishDeliveryAndAttempt = `-- name: FinishDeliveryAndAttempt :one
+WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS finished),
+transitioned AS (
+    UPDATE deliveries d
+    SET state = CASE
         WHEN $1::text = 'success' THEN 'succeeded'
         WHEN $1::text = 'cancelled' THEN 'cancelled'
         WHEN $1::text IN ('retryable', 'ambiguous')
@@ -211,74 +194,58 @@ SET state = CASE
     END,
     lease_token = NULL, lease_expires_at = NULL,
     last_error_code = $3::text, updated_at = timing.finished
-FROM timing
-WHERE d.tenant_id = $4 AND d.id = $5
-  AND d.state = 'in_flight' AND d.lease_token = $6
-  AND CASE WHEN $1::text = 'ambiguous'
-       THEN d.lease_expires_at <= timing.finished ELSE d.lease_expires_at > timing.finished END
+    FROM timing
+    WHERE d.tenant_id = $4 AND d.id = $5
+      AND d.state = 'in_flight' AND d.lease_token = $6
+      AND CASE WHEN $1::text = 'ambiguous'
+           THEN d.lease_expires_at <= timing.finished ELSE d.lease_expires_at > timing.finished END
+    RETURNING d.tenant_id, d.id, timing.finished
+), finished_attempt AS (
+    UPDATE delivery_attempts a
+    SET outcome = $1, finished_at = t.finished,
+        http_status = $7, error_code = $3,
+        duration_ms = greatest(0, least(2147483647,
+            floor(extract(epoch FROM t.finished - a.started_at) * 1000)))::integer
+    FROM transitioned t
+    WHERE a.tenant_id = t.tenant_id AND a.delivery_id = t.id
+      AND a.lease_token = $6 AND a.attempt_no = $8
+      AND a.outcome = 'started'
+    RETURNING a.delivery_id
+)
+SELECT EXISTS (SELECT 1 FROM transitioned) AS delivery_updated,
+       EXISTS (SELECT 1 FROM finished_attempt) AS attempt_updated
 `
 
-type FinishDeliveryParams struct {
-	Outcome   string
-	DelayMs   int64
-	ErrorCode pgtype.Text
-	TenantID  pgtype.UUID
-	ID        pgtype.UUID
-	Token     pgtype.UUID
+type FinishDeliveryAndAttemptParams struct {
+	Outcome    string
+	DelayMs    int64
+	ErrorCode  pgtype.Text
+	TenantID   pgtype.UUID
+	ID         pgtype.UUID
+	Token      pgtype.UUID
+	HttpStatus pgtype.Int4
+	AttemptNo  int32
 }
 
-func (q *Queries) FinishDelivery(ctx context.Context, arg FinishDeliveryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishDelivery,
+type FinishDeliveryAndAttemptRow struct {
+	DeliveryUpdated bool
+	AttemptUpdated  bool
+}
+
+func (q *Queries) FinishDeliveryAndAttempt(ctx context.Context, arg FinishDeliveryAndAttemptParams) (FinishDeliveryAndAttemptRow, error) {
+	row := q.db.QueryRow(ctx, finishDeliveryAndAttempt,
 		arg.Outcome,
 		arg.DelayMs,
 		arg.ErrorCode,
 		arg.TenantID,
 		arg.ID,
 		arg.Token,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const finishDeliveryAttempt = `-- name: FinishDeliveryAttempt :execrows
-WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS finished)
-UPDATE delivery_attempts a
-SET outcome = $1, finished_at = timing.finished,
-    http_status = $2, error_code = $3,
-    duration_ms = greatest(0, least(2147483647,
-        floor(extract(epoch FROM timing.finished - a.started_at) * 1000)))::integer
-FROM timing
-WHERE a.tenant_id = $4 AND a.delivery_id = $5
-  AND a.lease_token = $6 AND a.attempt_no = $7
-  AND a.outcome = 'started'
-`
-
-type FinishDeliveryAttemptParams struct {
-	Outcome    string
-	HttpStatus pgtype.Int4
-	ErrorCode  pgtype.Text
-	TenantID   pgtype.UUID
-	DeliveryID pgtype.UUID
-	Token      pgtype.UUID
-	AttemptNo  int32
-}
-
-func (q *Queries) FinishDeliveryAttempt(ctx context.Context, arg FinishDeliveryAttemptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishDeliveryAttempt,
-		arg.Outcome,
 		arg.HttpStatus,
-		arg.ErrorCode,
-		arg.TenantID,
-		arg.DeliveryID,
-		arg.Token,
 		arg.AttemptNo,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i FinishDeliveryAndAttemptRow
+	err := row.Scan(&i.DeliveryUpdated, &i.AttemptUpdated)
+	return i, err
 }
 
 const loadSigningSnapshot = `-- name: LoadSigningSnapshot :one
@@ -347,35 +314,6 @@ func (q *Queries) LockInFlight(ctx context.Context, arg LockInFlightParams) (pgt
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
-}
-
-const reserveDelivery = `-- name: ReserveDelivery :one
-UPDATE deliveries SET state = 'in_flight', attempt_count = attempt_count + 1,
-    lease_token = gen_random_uuid(),
-    lease_expires_at = clock_timestamp() + $1::bigint * interval '1 millisecond',
-    next_attempt_at = NULL, updated_at = clock_timestamp()
-WHERE tenant_id = $2 AND id = $3
-  AND state IN ('pending', 'retry_wait')
-  AND expires_at > clock_timestamp() AND attempt_count < max_attempts
-RETURNING lease_token, attempt_count
-`
-
-type ReserveDeliveryParams struct {
-	LeaseMs  int64
-	TenantID pgtype.UUID
-	ID       pgtype.UUID
-}
-
-type ReserveDeliveryRow struct {
-	LeaseToken   pgtype.UUID
-	AttemptCount int32
-}
-
-func (q *Queries) ReserveDelivery(ctx context.Context, arg ReserveDeliveryParams) (ReserveDeliveryRow, error) {
-	row := q.db.QueryRow(ctx, reserveDelivery, arg.LeaseMs, arg.TenantID, arg.ID)
-	var i ReserveDeliveryRow
-	err := row.Scan(&i.LeaseToken, &i.AttemptCount)
-	return i, err
 }
 
 const sweepUnavailableDeliveries = `-- name: SweepUnavailableDeliveries :execrows

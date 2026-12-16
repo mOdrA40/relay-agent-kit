@@ -22,6 +22,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"relay.local/relay/internal/auth"
 	"relay.local/relay/internal/httpapi"
 	"relay.local/relay/internal/store"
@@ -42,6 +45,37 @@ func benchNumber(t *testing.T, name string, fallback, low, high int) int {
 	return n
 }
 
+func benchPoolDelta(before, after *pgxpool.Stat) map[string]any {
+	return map[string]any{
+		"acquires":                 after.AcquireCount() - before.AcquireCount(),
+		"acquire_ms_total":         (after.AcquireDuration() - before.AcquireDuration()).Seconds() * 1000,
+		"empty_pool_acquires":      after.EmptyAcquireCount() - before.EmptyAcquireCount(),
+		"empty_pool_wait_ms_total": (after.EmptyAcquireWaitTime() - before.EmptyAcquireWaitTime()).Seconds() * 1000,
+		"canceled_acquires":        after.CanceledAcquireCount() - before.CanceledAcquireCount(),
+	}
+}
+
+type benchPGWait struct {
+	Role  string
+	State string
+	Event string
+	Count int64
+}
+
+func sampleBenchPGWaits(ctx context.Context, db *pgxpool.Pool) ([]benchPGWait, error) {
+	rows, err := db.Query(ctx, `SELECT usename, state,
+		coalesce(wait_event_type || '/' || wait_event, 'none'), count(*)
+		FROM pg_stat_activity
+		WHERE datname = current_database()
+		AND usename IN ('relay_api', 'relay_worker')
+		AND state IN ('active', 'idle in transaction', 'idle in transaction (aborted)')
+		GROUP BY 1, 2, 3`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[benchPGWait])
+}
+
 func TestK6Benchmark(t *testing.T) {
 	if os.Getenv("RELAY_BENCH") != "1" {
 		t.Skip("opt-in load benchmark")
@@ -52,6 +86,7 @@ func TestK6Benchmark(t *testing.T) {
 	fanout := benchNumber(t, "RELAY_BENCH_FANOUT", 1, 1, 5)
 	size := benchNumber(t, "RELAY_BENCH_PAYLOAD", 1024, 1024, 65536)
 	drain := benchNumber(t, "RELAY_BENCH_DRAIN", 120, 1, 600)
+	diagnostics := benchNumber(t, "RELAY_BENCH_DIAGNOSTICS", 0, 0, 1) == 1
 	profile := os.Getenv("RELAY_BENCH_PROFILE")
 	if profile == "" {
 		profile = "normal"
@@ -158,6 +193,9 @@ func TestK6Benchmark(t *testing.T) {
 	loadStarted := time.Now()
 	peak := make(chan [3]int64, 1)
 	sampleCtx, stopSample := context.WithCancel(ctx)
+	defer stopSample()
+	pgWaits := make(map[string]int64)
+	var pgSamples, pgSampleErrors int
 	go func() {
 		var maxSample [3]int64
 		ticker := time.NewTicker(5 * time.Second)
@@ -178,10 +216,25 @@ func TestK6Benchmark(t *testing.T) {
 				var ms runtime.MemStats
 				runtime.ReadMemStats(&ms)
 				maxSample[2] = max(maxSample[2], int64(ms.HeapAlloc))
+				if diagnostics {
+					waits, err := sampleBenchPGWaits(sampleCtx, db)
+					if err != nil {
+						if sampleCtx.Err() == nil {
+							pgSampleErrors++
+						}
+						continue
+					}
+					pgSamples++
+					for _, wait := range waits {
+						pgWaits[wait.Role+"/"+wait.State+"/"+wait.Event] += wait.Count
+					}
+				}
 			}
 		}
 	}()
+	apiBefore, workerBefore := apiPool.Stat(), workerPool.Stat()
 	runErr := k6.Run()
+	apiAfter, workerAfter := apiPool.Stat(), workerPool.Stat()
 	stopSample()
 	sampledPeak := <-peak
 	pprof.StopCPUProfile()
@@ -223,6 +276,7 @@ func TestK6Benchmark(t *testing.T) {
 	result := map[string]any{
 		"rate": rate, "seconds": duration, "warmup_seconds": warmup, "profile": profile, "payload_bytes": size, "fanout": fanout,
 		"tenants": len(keys), "k6": strings.TrimSpace(string(version)), "go": runtime.Version(), "host_cpus": runtime.NumCPU(),
+		"goos": runtime.GOOS, "goarch": runtime.GOARCH, "gomaxprocs": runtime.GOMAXPROCS(0),
 		"accepted": accepted, "accepted_per_second": float64(measured) / float64(duration), "events": total, "expected_deliveries": want, "pg": "18.7",
 		"succeeded": succeeded, "dead": dead, "pending": remaining, "attempts": attempts, "drain_seconds": time.Since(drainStarted).Seconds(),
 		"receiver_e2e_ms_p50_p95_p99": percentiles, "api_pool": 20, "worker_pool": 20, "worker_slots": 16,
@@ -242,6 +296,15 @@ func TestK6Benchmark(t *testing.T) {
 	result["measured_429"] = summary.Metrics["relay_measured_limited"]["count"]
 	result["measured_other_errors"] = summary.Metrics["relay_measured_errors"]["count"]
 	result["dropped_iterations"] = summary.Metrics["dropped_iterations"]["count"]
+	if diagnostics {
+		result["diagnostics"] = map[string]any{
+			"api_pool":                 benchPoolDelta(apiBefore, apiAfter),
+			"worker_pool":              benchPoolDelta(workerBefore, workerAfter),
+			"pg_samples":               pgSamples,
+			"pg_sample_errors":         pgSampleErrors,
+			"pg_backend_sample_counts": pgWaits,
+		}
+	}
 	result["fsync"] = fsync
 	result["synchronous_commit"] = synchronous
 	result["full_page_writes"] = fullPages

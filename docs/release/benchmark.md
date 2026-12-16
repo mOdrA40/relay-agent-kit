@@ -69,3 +69,74 @@ longer profiling sessions. Raw k6 and reconciliation outputs are in
 stay in the local run directories. Counts include both definitely observed
 202 responses and separately tallied database commits, since a client can
 stop waiting while a transaction commits.
+
+## M7 optimization on dev
+
+The optimized runtime groups publish preparation, admission, and fan-out into
+three SQL statements after acquiring the tenant lock. A fresh publish with
+subscribers previously issued nine statements inside the transaction, including
+the tenant lock, and now issues four. Counts exclude authentication and
+`BEGIN`/`COMMIT`. The worker claim with one eligible job moves from six
+database exchanges to one, including commit. Finalization takes four exchanges
+instead of five and still locks the delivery before checking lease expiry.
+There is no migration or change in PostgreSQL settings.
+
+At equal 10-second warm-up and 20-second measurement settings, the frozen
+M7 commit `74413d1` accepted 220.05 events/s at p95 3,030.80 ms. The optimized
+working tree accepted 414.10 events/s at p95 1,329.32 ms. The run
+reconciled all 12,123 committed events with successful deliveries. The queue
+grew higher during the optimized run and receiver p95 rose from 15.78 to
+20.70 seconds under the additional accepted load.
+
+In the optimized short run, 24,756 of 24,759 successful API connection
+acquisitions waited for an empty pool. Their cumulative wait was 14,308 seconds
+across concurrent requests, or about 578 ms per acquisition. Only 16 of
+11,071 worker acquisitions waited for an empty pool. PostgreSQL snapshots
+showed runnable backends, transactions waiting on the client, and WAL and row
+transaction waits. These measurements support prioritizing database work and
+API pool occupancy. They do not isolate the marginal effect of each SQL change
+or identify a single PostgreSQL resource as the throughput ceiling.
+
+### Sustained repeats on the optimized runtime
+
+All repeats offered 1,000 events/s in the normal single-endpoint, 1 KiB
+profile. Each used a 30-second warm-up, 120-second measurement, up to
+150 seconds of drain, and the same host, Docker limits, VU cap, pool sizes,
+worker concurrency, tenant count, and durable PostgreSQL settings as the
+sustained baseline. Load and verification jobs ran serially. Pool and
+PostgreSQL wait diagnostics were enabled.
+
+| Run | Accepted/s | Publish p95 (ms) | Committed events | Successful deliveries | Peak active deliveries sampled | Dropped iterations | Drain (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 366.08 | 1,525.91 | 55,376 | 55,376 | 33,852 | 94,134 | 87.20 |
+| 2 | 356.37 | 1,604.64 | 53,684 | 53,684 | 32,177 | 95,826 | 77.24 |
+| 3 | 380.18 | 1,570.19 | 57,229 | 57,229 | 35,103 | 92,287 | 93.08 |
+
+Median accepted throughput increased from 256.24 to 366.08 events/s
+(42.9%) and median run p95 fell from 2,272.01 to 1,570.19 ms (30.9%).
+The optimized runs reconciled all 166,289 committed events to successful
+deliveries with one recorded attempt per delivery. No delivery remained or
+was dead after drain. The target of 1,000 accepted events/s at p95 below
+100 ms was missed. All three runs saturated the VU cap. API connection
+acquisitions that waited averaged 626–666 ms. Receiver p95 rose to
+91–96 seconds as workers accumulated a backlog under the increased
+accepted load.
+
+### Lower offered rates
+
+Each supplemental run used a 10-second warm-up and 20-second measurement.
+Storage durability, receiver shape, and API and worker pools matched the
+sustained repeats.
+
+| Offered/s | Accepted/s | Publish p95 (ms) | Receiver p95 (ms) | Committed and delivered | Dropped iterations | API acquisitions that waited |
+|---|---:|---:|---:|---:|---:|---:|
+| 100 | 100.00 | 12.88 | 62.29 | 3,000 | 0 | 0.35% |
+| 250 | 250.05 | 32.16 | 246.30 | 7,500 | 0 | 3.16% |
+| 500 | 375.20 | 784.95 | 16,615.75 | 11,081 | 3,675 | 99.98% |
+
+The jump in API pool occupancy and publish latency between 250 and 500
+offered events/s locates an overload transition in this setup. These short
+runs do not establish a sustained capacity threshold. A follow-up benchmark
+can isolate the Windows-to-Docker database path by putting both processes on
+the same Linux host and measuring per-statement execution and WAL waits
+before adjusting pool size or batching.

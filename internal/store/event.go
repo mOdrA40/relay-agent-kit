@@ -46,51 +46,37 @@ func (s *Store) Publish(ctx context.Context, tenant pgtype.UUID, key, typ string
 	digest := sha256.Sum256(raw)
 	var result AcceptedEvent
 	err := s.withTenant(ctx, tenant, func(ctx context.Context, q *db.Queries) error {
-		prior, err := q.LookupPublish(ctx, db.LookupPublishParams{TenantID: tenant, IdempotencyKey: key})
-		if err == nil {
-			if !bytes.Equal(prior.RequestHash, digest[:]) {
+		prepared, err := q.PreparePublish(ctx, db.PreparePublishParams{TenantID: tenant, IdempotencyKey: key, EventType: typ})
+		if err != nil {
+			return fmt.Errorf("prepare publish: %w", err)
+		}
+		if prepared.ID.Valid {
+			if !bytes.Equal(prepared.RequestHash, digest[:]) {
 				return ErrConflict
 			}
-			result = AcceptedEvent{EventID: prior.ID, DeliveryCount: prior.InitialDeliveryCount, Duplicate: true}
+			result = AcceptedEvent{EventID: prepared.ID, DeliveryCount: prepared.InitialDeliveryCount, Duplicate: true}
 			return nil
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("lookup publish: %w", err)
-		}
-
-		ids, err := q.EligibleEndpoints(ctx, db.EligibleEndpointsParams{TenantID: tenant, EventType: typ})
-		if err != nil {
-			return fmt.Errorf("select subscriptions: %w", err)
-		}
-		if err := reserveAdmission(ctx, q, tenant, int64(len(ids))); err != nil {
+		count := int32(len(prepared.EndpointIds))
+		if err := reserveAdmission(ctx, q, tenant, int64(count)); err != nil {
 			return err
 		}
 		// PostgreSQL now() is fixed for this transaction, including all timestamp defaults.
-		accepted, err := q.AcceptanceTime(ctx)
-		if err != nil {
-			return fmt.Errorf("read acceptance time: %w", err)
-		}
-		body, err := envelope(typ, accepted.Time, data)
+		body, err := envelope(typ, prepared.AcceptedAt.Time, data)
 		if err != nil {
 			return fmt.Errorf("encode event: %w", err)
 		}
-		count := int32(len(ids))
-		id, err := q.InsertEvent(ctx, db.InsertEventParams{
+		inserted, err := q.InsertEventAndDeliveries(ctx, db.InsertEventAndDeliveriesParams{
 			TenantID: tenant, IdempotencyKey: key, RequestHash: digest[:], EventType: typ, Body: body, InitialDeliveryCount: count,
+			EndpointIds: prepared.EndpointIds,
 		})
 		if err != nil {
-			return fmt.Errorf("insert event: %w", err)
+			return fmt.Errorf("insert event and deliveries: %w", err)
 		}
-		if count > 0 {
-			n, err := q.InsertDeliveries(ctx, db.InsertDeliveriesParams{TenantID: tenant, EventID: id, EndpointIds: ids})
-			if err != nil {
-				return fmt.Errorf("insert deliveries: %w", err)
-			}
-			if n != int64(count) {
-				return errors.New("incomplete delivery fan-out")
-			}
+		if inserted.DeliveryCount != int64(count) {
+			return errors.New("incomplete delivery fan-out")
 		}
-		result = AcceptedEvent{EventID: id, DeliveryCount: count}
+		result = AcceptedEvent{EventID: inserted.ID, DeliveryCount: count}
 		return nil
 	})
 	// Even an ambiguous COMMIT must not return the tentative event ID as accepted.

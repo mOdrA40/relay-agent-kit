@@ -11,49 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const acceptanceTime = `-- name: AcceptanceTime :one
-SELECT now()::timestamptz AS accepted_at
-`
-
-func (q *Queries) AcceptanceTime(ctx context.Context) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, acceptanceTime)
-	var accepted_at pgtype.Timestamptz
-	err := row.Scan(&accepted_at)
-	return accepted_at, err
-}
-
-const eligibleEndpoints = `-- name: EligibleEndpoints :many
-SELECT e.id
-FROM endpoints e JOIN endpoint_subscriptions s
-  ON s.tenant_id = e.tenant_id AND s.endpoint_id = e.id
-WHERE e.tenant_id = $1 AND e.enabled AND s.event_type = $2
-`
-
-type EligibleEndpointsParams struct {
-	TenantID  pgtype.UUID
-	EventType string
-}
-
-func (q *Queries) EligibleEndpoints(ctx context.Context, arg EligibleEndpointsParams) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, eligibleEndpoints, arg.TenantID, arg.EventType)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []pgtype.UUID
-	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getEvent = `-- name: GetEvent :one
 SELECT id, event_type, occurred_at, created_at, initial_delivery_count
 FROM events WHERE tenant_id = $1 AND id = $2
@@ -85,73 +42,90 @@ func (q *Queries) GetEvent(ctx context.Context, arg GetEventParams) (GetEventRow
 	return i, err
 }
 
-const insertDeliveries = `-- name: InsertDeliveries :execrows
-INSERT INTO deliveries (tenant_id, event_id, endpoint_id)
-SELECT $1::uuid, $2::uuid, unnest($3::uuid[])
+const insertEventAndDeliveries = `-- name: InsertEventAndDeliveries :one
+WITH event AS (
+    INSERT INTO events (tenant_id, idempotency_key, request_hash, event_type, body, initial_delivery_count)
+    VALUES ($1, $2, $3,
+            $4, $5, $6)
+    RETURNING tenant_id, id
+), fanout AS (
+    INSERT INTO deliveries (tenant_id, event_id, endpoint_id)
+    SELECT e.tenant_id, e.id, endpoint.id
+    FROM event e CROSS JOIN unnest($7::uuid[]) AS endpoint(id)
+    RETURNING id
+)
+SELECT e.id, (SELECT count(*) FROM fanout)::bigint AS delivery_count
+FROM event e
 `
 
-type InsertDeliveriesParams struct {
-	TenantID    pgtype.UUID
-	EventID     pgtype.UUID
-	EndpointIds []pgtype.UUID
-}
-
-func (q *Queries) InsertDeliveries(ctx context.Context, arg InsertDeliveriesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, insertDeliveries, arg.TenantID, arg.EventID, arg.EndpointIds)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const insertEvent = `-- name: InsertEvent :one
-INSERT INTO events (tenant_id, idempotency_key, request_hash, event_type, body, initial_delivery_count)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id
-`
-
-type InsertEventParams struct {
+type InsertEventAndDeliveriesParams struct {
 	TenantID             pgtype.UUID
 	IdempotencyKey       string
 	RequestHash          []byte
 	EventType            string
 	Body                 []byte
 	InitialDeliveryCount int32
+	EndpointIds          []pgtype.UUID
 }
 
-func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, insertEvent,
+type InsertEventAndDeliveriesRow struct {
+	ID            pgtype.UUID
+	DeliveryCount int64
+}
+
+func (q *Queries) InsertEventAndDeliveries(ctx context.Context, arg InsertEventAndDeliveriesParams) (InsertEventAndDeliveriesRow, error) {
+	row := q.db.QueryRow(ctx, insertEventAndDeliveries,
 		arg.TenantID,
 		arg.IdempotencyKey,
 		arg.RequestHash,
 		arg.EventType,
 		arg.Body,
 		arg.InitialDeliveryCount,
+		arg.EndpointIds,
 	)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i InsertEventAndDeliveriesRow
+	err := row.Scan(&i.ID, &i.DeliveryCount)
+	return i, err
 }
 
-const lookupPublish = `-- name: LookupPublish :one
-SELECT id, request_hash, initial_delivery_count FROM events
-WHERE tenant_id = $1 AND idempotency_key = $2
+const preparePublish = `-- name: PreparePublish :one
+SELECT prior.id, prior.request_hash,
+       coalesce(prior.initial_delivery_count, 0)::integer AS initial_delivery_count,
+       now()::timestamptz AS accepted_at,
+       CASE WHEN prior.id IS NULL THEN ARRAY(
+           SELECT e.id
+           FROM endpoints e JOIN endpoint_subscriptions s
+             ON s.tenant_id = e.tenant_id AND s.endpoint_id = e.id
+           WHERE e.tenant_id = $1 AND e.enabled AND s.event_type = $2
+       ) ELSE ARRAY[]::uuid[] END::uuid[] AS endpoint_ids
+FROM (VALUES (1)) AS singleton(n)
+LEFT JOIN events prior ON prior.tenant_id = $1
+                      AND prior.idempotency_key = $3
 `
 
-type LookupPublishParams struct {
+type PreparePublishParams struct {
 	TenantID       pgtype.UUID
+	EventType      string
 	IdempotencyKey string
 }
 
-type LookupPublishRow struct {
+type PreparePublishRow struct {
 	ID                   pgtype.UUID
 	RequestHash          []byte
 	InitialDeliveryCount int32
+	AcceptedAt           pgtype.Timestamptz
+	EndpointIds          []pgtype.UUID
 }
 
-func (q *Queries) LookupPublish(ctx context.Context, arg LookupPublishParams) (LookupPublishRow, error) {
-	row := q.db.QueryRow(ctx, lookupPublish, arg.TenantID, arg.IdempotencyKey)
-	var i LookupPublishRow
-	err := row.Scan(&i.ID, &i.RequestHash, &i.InitialDeliveryCount)
+func (q *Queries) PreparePublish(ctx context.Context, arg PreparePublishParams) (PreparePublishRow, error) {
+	row := q.db.QueryRow(ctx, preparePublish, arg.TenantID, arg.EventType, arg.IdempotencyKey)
+	var i PreparePublishRow
+	err := row.Scan(
+		&i.ID,
+		&i.RequestHash,
+		&i.InitialDeliveryCount,
+		&i.AcceptedAt,
+		&i.EndpointIds,
+	)
 	return i, err
 }

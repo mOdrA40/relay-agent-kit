@@ -15,6 +15,7 @@ Tenant shards keep offered traffic within the per-tenant minute quota.
 | RELAY_BENCH_PAYLOAD | 1024 | Publish request bytes, up to 65536 |
 | RELAY_BENCH_PROFILE | normal | normal, slow (500 ms) or fault (roughly 10% first-attempt 503) |
 | RELAY_BENCH_DRAIN | 120 | Maximum seconds to drain before reporting remaining work |
+| RELAY_BENCH_DIAGNOSTICS | 0 | Set to 1 for connection pool and PostgreSQL wait diagnostics |
 
 ```sh
 RELAY_BENCH_RATE=1000 RELAY_BENCH_FANOUT=1 RELAY_BENCH_PAYLOAD=1024 make bench
@@ -25,7 +26,9 @@ RELAY_BENCH_RATE=250 RELAY_BENCH_FANOUT=5 RELAY_BENCH_PROFILE=fault make bench
 Run one profile at a time. Repeat the selected rates and payload/fan-out
 combinations described in the [test plan](../docs/TESTING.md). The load driver
 uses k6 constant arrival rate. Its dropped iterations include warm-up and
-measurement. The throughput metric counts measurement-phase 202s. The API
+measurement. Each scenario has a fixed VU budget of half the target rate
+rounded up, with a minimum of 20. Drops can occur when in-flight requests
+occupy all VUs. The throughput metric counts measurement-phase 202s. The API
 handler is real, the listener belongs to the test fixture, and the receiver
 transport is simulated. Receiver latency ends at simulated receipt, before
 finalization. Delivery throughput includes warm-up and drain.
@@ -41,3 +44,10 @@ Counters are reconciled with durable PostgreSQL rows after drain. Outstanding
 work is reported separately. CPU profiles cover the Go fixture process and omit
 k6 and PostgreSQL. Report host and Docker resources, load-generator drops and
 concurrent workload when using these results as release evidence.
+
+With diagnostics enabled, `reconciliation.json` includes acquisition counts
+and cumulative wait times for the API and worker pools from k6 launch through
+exit. Wait times sum across concurrent requests. PostgreSQL backend counts
+sum five-second snapshots by role, state and wait event. The `none` category
+means no PostgreSQL wait event was reported at sampling time. These counts
+estimate relative occupancy and cannot measure the duration of individual waits.

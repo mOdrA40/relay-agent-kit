@@ -248,6 +248,32 @@ func TestPublishCommitBoundary(t *testing.T) {
 	}
 }
 
+func TestPublishRollsBackIncompleteFanout(t *testing.T) {
+	f := newEventFixture(t)
+	f.endpoint(t, f.ka, "order.created")
+	skipped := f.endpoint(t, f.ka, "order.created")
+	_, err := f.db.Exec(f.ctx, `CREATE FUNCTION skip_delivery() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN IF NEW.endpoint_id = TG_ARGV[0]::uuid THEN RETURN NULL; END IF; RETURN NEW; END; $$;`)
+	requireOK(t, err)
+	_, err = f.db.Exec(f.ctx, "CREATE TRIGGER skip_delivery BEFORE INSERT ON deliveries FOR EACH ROW EXECUTE FUNCTION skip_delivery('"+skipped+"')")
+	requireOK(t, err)
+	const key = "incomplete-fanout"
+	publish := func() *httptest.ResponseRecorder { return f.request(f.ka, "POST", "/v1/events", key, publishBody) }
+	if w := publish(); w.Code != 503 {
+		t.Fatalf("incomplete fan-out status %d", w.Code)
+	}
+	var events, deliveries, buckets int
+	requireOK(t, f.db.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM events WHERE tenant_id=$1),
+ (SELECT count(*) FROM deliveries WHERE tenant_id=$1),
+ (SELECT count(*) FROM tenant_admission WHERE tenant_id=$1)`, f.a).Scan(&events, &deliveries, &buckets))
+	if events != 0 || deliveries != 0 || buckets != 0 {
+		t.Fatalf("incomplete publish changed state (events=%d deliveries=%d admission buckets=%d)", events, deliveries, buckets)
+	}
+	_, err = f.db.Exec(f.ctx, "DROP TRIGGER skip_delivery ON deliveries")
+	requireOK(t, err)
+	accepted(t, publish(), 2)
+}
+
 // Hold the same tenant lock used by endpoint management. Wait for PostgreSQL
 // to confirm the publisher is blocked before committing the disable.
 func TestPublishWaitsForDisable(t *testing.T) {

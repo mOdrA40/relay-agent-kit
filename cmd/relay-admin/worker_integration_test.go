@@ -277,6 +277,7 @@ func TestWorkerSweepsExpiryAndDisabled(t *testing.T) {
 	}
 
 	pendingExpired := publishWorkerEvent(t, f, f.kb, "expire-before-claim")
+	pendingEnabled := publishWorkerEvent(t, f, f.kb, "enabled-in-mixed-batch")
 	// The job isn't due. A sweep must still make it terminal.
 	_, err := f.db.Exec(f.ctx, `
 		UPDATE deliveries SET expires_at=clock_timestamp()-interval '1 second',
@@ -286,9 +287,21 @@ func TestWorkerSweepsExpiryAndDisabled(t *testing.T) {
 
 	claims, err := f.worker.Claim(f.ctx, 5, workerTestLease)
 	requireOK(t, err)
-	if len(claims) != 0 {
-		t.Fatal("the worker claimed a disabled or expired job")
+	if len(claims) != 1 || claims[0].EventID.String() != pendingEnabled {
+		t.Fatal("the worker did not reserve only the eligible delivery in the mixed batch")
 	}
+	assertReserved(t, f, claims[0])
+	incorrectAttempt := claims[0]
+	incorrectAttempt.Attempt++
+	success := store.Result{Outcome: "success", HTTPStatus: 200}
+	if ok, err := f.worker.Finalize(f.ctx, incorrectAttempt, success); err == nil || ok {
+		t.Fatalf("finalization with a mismatched attempt = %v, error = %v", ok, err)
+	}
+	assertReserved(t, f, claims[0])
+	if ok, err := f.worker.Finalize(f.ctx, claims[0], success); err != nil || !ok {
+		t.Fatalf("finalization with the matching attempt = %v, error = %v", ok, err)
+	}
+	assertDeliveryStatus(t, f, f.b, pendingEnabled, "succeeded", 1)
 	_, err = f.worker.Reap(f.ctx, 5, func(int32) time.Duration { return time.Second })
 	requireOK(t, err)
 	assertDeliveryStatus(t, f, f.a, pendingDisabled, "cancelled", 0)

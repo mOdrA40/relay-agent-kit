@@ -20,9 +20,23 @@ Indexes: due partial `(next_attempt_at,id)` where pending/retry_wait; expired le
 
 Publish: authenticate; validate size/shape; begin; lock tenant row; lookup idempotency before quotas; same hash return original ID/count; different hash 409; select matching enabled endpoints (endpoint management also takes tenant lock); verify quota; insert event including immutable serialized envelope and initial count; bulk insert generation 0 deliveries; increment admission; commit; respond 202. If commit outcome unknown return generic 503 and instruct same-key retry. Do not acknowledge on precommit. Request bytes hash includes whitespace; tell caller exact byte retry.
 
-Claim: begin; select due rows in deterministic due/id order `FOR UPDATE SKIP LOCKED` LIMIT free slots with state pending/retry_wait, attempt_count < max_attempts and expires_at > DB time; cancel disabled rows under row lock (no new attempt), otherwise update state, increment count, set token and deadline, insert started attempt; commit; send outside transaction. Use separate bounded sweep for expired pending and expired leases, with matching row locks; budget exhaustion yields dead. Example SQL shapes in skill; no DB locks during external I/O.
+The tenant lock uses its own statement. At READ COMMITTED the next statement sees a preceding writer's committed
+idempotency receipt or subscription changes. One statement reads the receipt, eligible endpoints for a fresh key,
+and transaction timestamp. Admission reserves the minute bucket and checks the active-delivery count in one
+statement. A final statement inserts the event and uses its returned tenant and event IDs to create the fan-out.
+The transaction rolls back if the number of inserted deliveries differs from the snapshot.
 
-Finalize: begin; guarded update on tenant/id/state/token/unexpired lease; if affected 1, update matching attempt, clear lease, set next due or terminal time; commit. If zero rollback/no-op; reaper owns resolution. Lock order delivery then attempt everywhere. On retry next due beyond expiry mark dead. DB error after send leaves lease for recovery, never retry HTTP inline.
+Claim runs in one implicitly committed SQL statement. It selects eligible rows in due/id order with
+`FOR UPDATE SKIP LOCKED` up to the available slots, cancels disabled destinations, and sets a token and deadline on
+remaining jobs. Claim records started attempts and returns their payloads. The worker consumes the complete
+database result, including commit errors, before sending. Separate bounded sweeps handle expired pending jobs
+and expired leases under row locks. Budget exhaustion yields dead.
+
+Finalize locks the delivery before evaluating PostgreSQL time. One statement applies the state transition and
+updates the matching started attempt. A transition commits only when both writes succeed. The delivery update
+is scoped by tenant, ID, current state, token and lease expiry. Stale workers leave recovery to the reaper. All state
+transitions lock delivery before attempt. If the next due time would exceed the delivery lifetime, the delivery is
+marked dead. A database error after send leaves the lease for recovery. The worker never retries HTTP inline.
 
 Replay: authenticate, lock tenant then source delivery; check replay_requests first for idempotency. Only latest dead generation and enabled endpoint; check quota; insert next generation with new expiry/attempt budget, same event, insert replay request, increment counter, commit; return new ID. Competing keys: only one can create a generation; later key gets 409 because source no longer latest. Preserve old attempt history. Cleanup must lock tenant then terminal event/deliveries in bounded batches, respect active and retention conditions and delete children before parents, including replay metadata; no destructive production action without approval.
 

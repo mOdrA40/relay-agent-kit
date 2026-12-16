@@ -1,37 +1,45 @@
--- name: DueDeliveries :many
-SELECT d.tenant_id, d.id, d.event_id, d.endpoint_id, e.enabled
-FROM deliveries d
-JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
-WHERE d.state IN ('pending', 'retry_wait')
-  AND d.next_attempt_at <= statement_timestamp()
-  AND d.expires_at > statement_timestamp()
-  AND d.attempt_count < d.max_attempts
-ORDER BY d.next_attempt_at, d.id
-LIMIT sqlc.arg(batch_size)::integer
-FOR UPDATE OF d SKIP LOCKED;
-
--- name: CancelQueuedDelivery :execrows
-UPDATE deliveries SET state = 'cancelled', next_attempt_at = NULL,
-    last_error_code = 'endpoint_disabled', terminal_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE tenant_id = $1 AND id = $2 AND state IN ('pending', 'retry_wait');
-
--- name: ReserveDelivery :one
-UPDATE deliveries SET state = 'in_flight', attempt_count = attempt_count + 1,
-    lease_token = gen_random_uuid(),
-    lease_expires_at = clock_timestamp() + sqlc.arg(lease_ms)::bigint * interval '1 millisecond',
-    next_attempt_at = NULL, updated_at = clock_timestamp()
-WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id)
-  AND state IN ('pending', 'retry_wait')
-  AND expires_at > clock_timestamp() AND attempt_count < max_attempts
-RETURNING lease_token, attempt_count;
-
--- name: BeginDeliveryAttempt :exec
-INSERT INTO delivery_attempts (tenant_id, delivery_id, attempt_no, lease_token)
-VALUES ($1, $2, $3, $4);
-
--- name: DeliveryBody :one
-SELECT body FROM events WHERE tenant_id = $1 AND id = $2;
+-- name: ClaimDueDeliveries :many
+WITH due AS MATERIALIZED (
+    SELECT d.tenant_id, d.id, d.next_attempt_at, e.enabled
+    FROM deliveries d
+    JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
+    WHERE d.state IN ('pending', 'retry_wait')
+      AND d.next_attempt_at <= statement_timestamp()
+      AND d.expires_at > statement_timestamp()
+      AND d.attempt_count < d.max_attempts
+    ORDER BY d.next_attempt_at, d.id
+    LIMIT sqlc.arg(batch_size)::integer
+    FOR UPDATE OF d SKIP LOCKED
+), cancelled AS (
+    UPDATE deliveries d
+    SET state = 'cancelled', next_attempt_at = NULL,
+        last_error_code = 'endpoint_disabled', terminal_at = clock_timestamp(),
+        updated_at = clock_timestamp()
+    FROM due
+    WHERE NOT due.enabled AND d.tenant_id = due.tenant_id AND d.id = due.id
+      AND d.state IN ('pending', 'retry_wait')
+), reserved AS (
+    UPDATE deliveries d
+    SET state = 'in_flight', attempt_count = d.attempt_count + 1,
+        lease_token = gen_random_uuid(),
+        lease_expires_at = clock_timestamp() + sqlc.arg(lease_ms)::bigint * interval '1 millisecond',
+        next_attempt_at = NULL, updated_at = clock_timestamp()
+    FROM due
+    WHERE due.enabled AND d.tenant_id = due.tenant_id AND d.id = due.id
+      AND d.state IN ('pending', 'retry_wait')
+      AND d.expires_at > clock_timestamp() AND d.attempt_count < d.max_attempts
+    RETURNING d.tenant_id, d.id, d.event_id, d.endpoint_id, d.lease_token, d.attempt_count,
+              due.next_attempt_at
+), started AS (
+    INSERT INTO delivery_attempts (tenant_id, delivery_id, attempt_no, lease_token)
+    SELECT tenant_id, id, attempt_count, lease_token FROM reserved
+    RETURNING tenant_id, delivery_id
+)
+SELECT r.tenant_id, r.id, r.event_id, r.endpoint_id, r.lease_token, r.attempt_count, e.body
+FROM reserved r
+JOIN started a ON a.tenant_id = r.tenant_id AND a.delivery_id = r.id
+JOIN events e ON e.tenant_id = r.tenant_id AND e.id = r.event_id
+ORDER BY r.next_attempt_at, r.id;
 
 -- name: DispatchEnabled :one
 SELECT e.enabled
@@ -58,10 +66,11 @@ WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id)
   AND state = 'in_flight' AND lease_token = sqlc.arg(token)
 FOR UPDATE;
 
--- name: FinishDelivery :execrows
-WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS finished)
-UPDATE deliveries d
-SET state = CASE
+-- name: FinishDeliveryAndAttempt :one
+WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS finished),
+transitioned AS (
+    UPDATE deliveries d
+    SET state = CASE
         WHEN sqlc.arg(outcome)::text = 'success' THEN 'succeeded'
         WHEN sqlc.arg(outcome)::text = 'cancelled' THEN 'cancelled'
         WHEN sqlc.arg(outcome)::text IN ('retryable', 'ambiguous')
@@ -84,23 +93,26 @@ SET state = CASE
     END,
     lease_token = NULL, lease_expires_at = NULL,
     last_error_code = sqlc.narg(error_code)::text, updated_at = timing.finished
-FROM timing
-WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.id = sqlc.arg(id)
-  AND d.state = 'in_flight' AND d.lease_token = sqlc.arg(token)
-  AND CASE WHEN sqlc.arg(outcome)::text = 'ambiguous'
-       THEN d.lease_expires_at <= timing.finished ELSE d.lease_expires_at > timing.finished END;
-
--- name: FinishDeliveryAttempt :execrows
-WITH timing AS MATERIALIZED (SELECT clock_timestamp() AS finished)
-UPDATE delivery_attempts a
-SET outcome = sqlc.arg(outcome), finished_at = timing.finished,
-    http_status = sqlc.narg(http_status), error_code = sqlc.narg(error_code),
-    duration_ms = greatest(0, least(2147483647,
-        floor(extract(epoch FROM timing.finished - a.started_at) * 1000)))::integer
-FROM timing
-WHERE a.tenant_id = sqlc.arg(tenant_id) AND a.delivery_id = sqlc.arg(delivery_id)
-  AND a.lease_token = sqlc.arg(token) AND a.attempt_no = sqlc.arg(attempt_no)
-  AND a.outcome = 'started';
+    FROM timing
+    WHERE d.tenant_id = sqlc.arg(tenant_id) AND d.id = sqlc.arg(id)
+      AND d.state = 'in_flight' AND d.lease_token = sqlc.arg(token)
+      AND CASE WHEN sqlc.arg(outcome)::text = 'ambiguous'
+           THEN d.lease_expires_at <= timing.finished ELSE d.lease_expires_at > timing.finished END
+    RETURNING d.tenant_id, d.id, timing.finished
+), finished_attempt AS (
+    UPDATE delivery_attempts a
+    SET outcome = sqlc.arg(outcome), finished_at = t.finished,
+        http_status = sqlc.narg(http_status), error_code = sqlc.narg(error_code),
+        duration_ms = greatest(0, least(2147483647,
+            floor(extract(epoch FROM t.finished - a.started_at) * 1000)))::integer
+    FROM transitioned t
+    WHERE a.tenant_id = t.tenant_id AND a.delivery_id = t.id
+      AND a.lease_token = sqlc.arg(token) AND a.attempt_no = sqlc.arg(attempt_no)
+      AND a.outcome = 'started'
+    RETURNING a.delivery_id
+)
+SELECT EXISTS (SELECT 1 FROM transitioned) AS delivery_updated,
+       EXISTS (SELECT 1 FROM finished_attempt) AS attempt_updated;
 
 -- name: ExpiredInFlight :many
 SELECT tenant_id, id, lease_token, attempt_count FROM deliveries

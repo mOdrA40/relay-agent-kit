@@ -1,0 +1,83 @@
+{
+  "accepted": 7499,
+  "accepted_latency_ms": {
+    "p(50)": 9.6697,
+    "p(95)": 32.1577,
+    "p(99)": 68.9476
+  },
+  "accepted_per_second": 250.05,
+  "api_pool": 20,
+  "attempts": 7500,
+  "base_commit": "74413d1ac0fd8e8f95b4b81f4b1d535946beab3d",
+  "dead": 0,
+  "delivery_per_second_including_warmup_and_drain": 242.58588323010127,
+  "diagnostics": {
+    "api_pool": {
+      "acquire_ms_total": 22322.5753,
+      "acquires": 15002,
+      "canceled_acquires": 0,
+      "empty_pool_acquires": 474,
+      "empty_pool_wait_ms_total": 22316.154300000002
+    },
+    "pg_backend_sample_counts": {
+      "relay_api/active/IO/WalSync": 1,
+      "relay_api/active/IO/WalWrite": 1,
+      "relay_api/active/LWLock/WALWrite": 1,
+      "relay_api/active/none": 10,
+      "relay_api/idle in transaction/Client/ClientRead": 8,
+      "relay_api/idle in transaction/none": 2,
+      "relay_worker/active/IO/WalSync": 2,
+      "relay_worker/active/LWLock/WALWrite": 4,
+      "relay_worker/active/Lock/transactionid": 1,
+      "relay_worker/active/none": 22,
+      "relay_worker/idle in transaction/Client/ClientRead": 4,
+      "relay_worker/idle in transaction/none": 1
+    },
+    "pg_sample_errors": 0,
+    "pg_samples": 6,
+    "worker_pool": {
+      "acquire_ms_total": 1210.0938999999998,
+      "acquires": 23597,
+      "canceled_acquires": 0,
+      "empty_pool_acquires": 16,
+      "empty_pool_wait_ms_total": 1199.9931
+    }
+  },
+  "drain_seconds": 0.5649133,
+  "dropped_iterations": 0,
+  "events": 7500,
+  "expected_deliveries": 7500,
+  "fanout": 1,
+  "fsync": "on",
+  "full_page_writes": "on",
+  "go": "go1.27.5",
+  "go_heap_bytes_after_drain": 15081176,
+  "goarch": "amd64",
+  "gomaxprocs": 16,
+  "goos": "windows",
+  "host_cpus": 16,
+  "k6": "k6.exe v2.4.0 (commit/dd9395906d, go1.26.11, windows/amd64)",
+  "measured_429": 0,
+  "measured_other_errors": 0,
+  "payload_bytes": 1024,
+  "pending": 0,
+  "pg": "18.7",
+  "profile": "normal",
+  "rate": 250,
+  "receiver_e2e_ms_p50_p95_p99": [
+    29.5595,
+    246.2987,
+    414.522
+  ],
+  "receiver_success_samples": 7500,
+  "sampled_peak_active_deliveries": 16,
+  "sampled_peak_go_heap_bytes": 15955064,
+  "sampled_peak_pg_connections": 40,
+  "seconds": 20,
+  "succeeded": 7500,
+  "synchronous_commit": "on",
+  "tenants": 20,
+  "warmup_seconds": 10,
+  "worker_pool": 20,
+  "worker_slots": 16
+}

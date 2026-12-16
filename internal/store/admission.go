@@ -2,11 +2,9 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"relay.local/relay/internal/store/db"
@@ -30,34 +28,25 @@ func (e *QuotaError) Error() string { return "tenant admission limit reached" }
 // in the transaction that inserts the new work. Rejection or a later write
 // failure rolls back the provisional reservation along with any other writes.
 func reserveAdmission(ctx context.Context, q *db.Queries, tenant pgtype.UUID, deliveries int64) error {
-	clock, err := q.AdmissionClock(ctx)
+	reservation, err := q.ReserveAdmission(ctx, db.ReserveAdmissionParams{
+		TenantID:      tenant,
+		RateLimit:     maxEventsPerMinute,
+		DeliveryCount: deliveries,
+	})
 	if err != nil {
-		return fmt.Errorf("read admission clock: %w", err)
+		return fmt.Errorf("reserve admission: %w", err)
 	}
-	if _, err := q.ReserveAdmission(ctx, db.ReserveAdmissionParams{
-		TenantID:    tenant,
-		MinuteStart: clock.MinuteStart,
-		RateLimit:   maxEventsPerMinute,
-	}); errors.Is(err, pgx.ErrNoRows) {
+	if !reservation.RateAllowed {
 		return &QuotaError{
 			Code:       "event_rate_limit",
-			RetryAfter: clock.MinuteStart.Time.Add(time.Minute).Sub(clock.CheckedAt.Time),
+			RetryAfter: reservation.MinuteStart.Time.Add(time.Minute).Sub(reservation.CheckedAt.Time),
 		}
-	} else if err != nil {
-		return fmt.Errorf("reserve admission: %w", err)
 	}
 
 	// A publish with no subscribers still uses the per-minute allowance.
 	// It does not add to the active queue, which may already be over the
 	// limit after an upgrade from a version with no queue cap.
-	if deliveries == 0 {
-		return nil
-	}
-	active, err := q.ActiveDeliveryCount(ctx, tenant)
-	if err != nil {
-		return fmt.Errorf("count active deliveries: %w", err)
-	}
-	if active+deliveries > maxActiveDeliveries {
+	if deliveries > 0 && reservation.ActiveCount+deliveries > maxActiveDeliveries {
 		return &QuotaError{Code: "active_delivery_limit"}
 	}
 	return nil

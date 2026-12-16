@@ -1,0 +1,77 @@
+{
+  "accepted": 3000,
+  "accepted_latency_ms": {
+    "p(50)": 9.612850000000002,
+    "p(95)": 12.87689,
+    "p(99)": 16.688546
+  },
+  "accepted_per_second": 100,
+  "api_pool": 20,
+  "attempts": 3000,
+  "base_commit": "74413d1ac0fd8e8f95b4b81f4b1d535946beab3d",
+  "dead": 0,
+  "delivery_per_second_including_warmup_and_drain": 99.06156830015286,
+  "diagnostics": {
+    "api_pool": {
+      "acquire_ms_total": 1624.7981,
+      "acquires": 6000,
+      "canceled_acquires": 0,
+      "empty_pool_acquires": 21,
+      "empty_pool_wait_ms_total": 1621.4718
+    },
+    "pg_backend_sample_counts": {
+      "relay_api/active/IO/WalSync": 1,
+      "relay_api/active/LWLock/WALWrite": 1,
+      "relay_api/active/none": 2,
+      "relay_api/idle in transaction/Client/ClientRead": 2,
+      "relay_worker/active/IO/WalSync": 3,
+      "relay_worker/active/none": 3
+    },
+    "pg_sample_errors": 0,
+    "pg_samples": 6,
+    "worker_pool": {
+      "acquire_ms_total": 2114.4959,
+      "acquires": 10806,
+      "canceled_acquires": 0,
+      "empty_pool_acquires": 16,
+      "empty_pool_wait_ms_total": 2111.2924
+    }
+  },
+  "drain_seconds": 0.0107504,
+  "dropped_iterations": 0,
+  "events": 3000,
+  "expected_deliveries": 3000,
+  "fanout": 1,
+  "fsync": "on",
+  "full_page_writes": "on",
+  "go": "go1.27.5",
+  "go_heap_bytes_after_drain": 9866496,
+  "goarch": "amd64",
+  "gomaxprocs": 16,
+  "goos": "windows",
+  "host_cpus": 16,
+  "k6": "k6.exe v2.4.0 (commit/dd9395906d, go1.26.11, windows/amd64)",
+  "measured_429": 0,
+  "measured_other_errors": 0,
+  "payload_bytes": 1024,
+  "pending": 0,
+  "pg": "18.7",
+  "profile": "normal",
+  "rate": 100,
+  "receiver_e2e_ms_p50_p95_p99": [
+    16.0812,
+    62.2862,
+    136.8236
+  ],
+  "receiver_success_samples": 3000,
+  "sampled_peak_active_deliveries": 2,
+  "sampled_peak_go_heap_bytes": 11263264,
+  "sampled_peak_pg_connections": 39,
+  "seconds": 20,
+  "succeeded": 3000,
+  "synchronous_commit": "on",
+  "tenants": 8,
+  "warmup_seconds": 10,
+  "worker_pool": 20,
+  "worker_slots": 16
+}

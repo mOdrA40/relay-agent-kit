@@ -35,51 +35,20 @@ func (s *Store) Claim(ctx context.Context, limit int32, lease time.Duration) ([]
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	var claims []Claim
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.queries.WithTx(tx)
-		rows, err := q.DueDeliveries(ctx, limit)
-		if err != nil {
-			return fmt.Errorf("lock due deliveries: %w", err)
-		}
-		claims = make([]Claim, 0, len(rows))
-		for _, row := range rows {
-			if !row.Enabled {
-				if _, err := q.CancelQueuedDelivery(ctx, db.CancelQueuedDeliveryParams{
-					TenantID: row.TenantID, ID: row.ID,
-				}); err != nil {
-					return fmt.Errorf("cancel queued delivery: %w", err)
-				}
-				continue
-			}
-			reserved, err := q.ReserveDelivery(ctx, db.ReserveDeliveryParams{
-				TenantID: row.TenantID, ID: row.ID, LeaseMs: lease.Milliseconds(),
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				// The lifetime can expire between selecting and reserving the row.
-				continue
-			}
-			if err != nil {
-				return fmt.Errorf("reserve delivery: %w", err)
-			}
-			if err := q.BeginDeliveryAttempt(ctx, db.BeginDeliveryAttemptParams{
-				TenantID: row.TenantID, DeliveryID: row.ID, AttemptNo: reserved.AttemptCount, LeaseToken: reserved.LeaseToken,
-			}); err != nil {
-				return fmt.Errorf("insert started attempt: %w", err)
-			}
-			body, err := q.DeliveryBody(ctx, db.DeliveryBodyParams{TenantID: row.TenantID, ID: row.EventID})
-			if err != nil {
-				return fmt.Errorf("read delivery body: %w", err)
-			}
-			claims = append(claims, Claim{
-				TenantID: row.TenantID, ID: row.ID, EventID: row.EventID, EndpointID: row.EndpointID,
-				Token: reserved.LeaseToken, Attempt: reserved.AttemptCount, Body: body,
-			})
-		}
-		return nil
+	// sqlc drains the result and checks the protocol error before returning,
+	// including an error from the single statement's implicit commit.
+	rows, err := s.queries.ClaimDueDeliveries(ctx, db.ClaimDueDeliveriesParams{
+		BatchSize: limit, LeaseMs: lease.Milliseconds(),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("claim transaction: %w", err)
+		return nil, fmt.Errorf("claim due deliveries: %w", err)
+	}
+	claims := make([]Claim, 0, len(rows))
+	for _, row := range rows {
+		claims = append(claims, Claim{
+			TenantID: row.TenantID, ID: row.ID, EventID: row.EventID, EndpointID: row.EndpointID,
+			Token: row.LeaseToken, Attempt: row.AttemptCount, Body: row.Body,
+		})
 	}
 	return claims, nil
 }
@@ -154,24 +123,18 @@ func validResult(result Result) bool {
 // finishAttempt is called under the delivery row lock before touching the attempt.
 func finishAttempt(ctx context.Context, q *db.Queries, c Claim, result Result) (bool, error) {
 	code := pgtype.Text{String: result.Code, Valid: result.Code != ""}
-	n, err := q.FinishDelivery(ctx, db.FinishDeliveryParams{
+	updated, err := q.FinishDeliveryAndAttempt(ctx, db.FinishDeliveryAndAttemptParams{
 		Outcome: result.Outcome, DelayMs: (result.Delay + time.Millisecond - 1).Milliseconds(), ErrorCode: code,
-		TenantID: c.TenantID, ID: c.ID, Token: c.Token,
+		TenantID: c.TenantID, ID: c.ID, Token: c.Token, AttemptNo: c.Attempt,
+		HttpStatus: pgtype.Int4{Int32: result.HTTPStatus, Valid: result.HTTPStatus != 0},
 	})
 	if err != nil {
-		return false, fmt.Errorf("transition delivery: %w", err)
+		return false, fmt.Errorf("finish delivery and attempt: %w", err)
 	}
-	if n == 0 {
+	if !updated.DeliveryUpdated {
 		return false, nil
 	}
-	n, err = q.FinishDeliveryAttempt(ctx, db.FinishDeliveryAttemptParams{
-		TenantID: c.TenantID, DeliveryID: c.ID, Token: c.Token, AttemptNo: c.Attempt, Outcome: result.Outcome,
-		ErrorCode: code, HttpStatus: pgtype.Int4{Int32: result.HTTPStatus, Valid: result.HTTPStatus != 0},
-	})
-	if err != nil {
-		return false, fmt.Errorf("finish attempt history: %w", err)
-	}
-	if n != 1 {
+	if !updated.AttemptUpdated {
 		return false, errors.New("matching started attempt missing")
 	}
 	return true, nil

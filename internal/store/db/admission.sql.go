@@ -11,54 +11,50 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const activeDeliveryCount = `-- name: ActiveDeliveryCount :one
-SELECT count(*) FROM deliveries
-WHERE tenant_id = $1 AND state IN ('pending', 'retry_wait', 'in_flight')
-`
-
-func (q *Queries) ActiveDeliveryCount(ctx context.Context, tenantID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, activeDeliveryCount, tenantID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const admissionClock = `-- name: AdmissionClock :one
-WITH clock AS MATERIALIZED (SELECT clock_timestamp() AS checked_at)
-SELECT checked_at::timestamptz, date_trunc('minute', checked_at, 'UTC')::timestamptz AS minute_start
-FROM clock
-`
-
-type AdmissionClockRow struct {
-	CheckedAt   pgtype.Timestamptz
-	MinuteStart pgtype.Timestamptz
-}
-
-func (q *Queries) AdmissionClock(ctx context.Context) (AdmissionClockRow, error) {
-	row := q.db.QueryRow(ctx, admissionClock)
-	var i AdmissionClockRow
-	err := row.Scan(&i.CheckedAt, &i.MinuteStart)
-	return i, err
-}
-
 const reserveAdmission = `-- name: ReserveAdmission :one
-INSERT INTO tenant_admission (tenant_id, minute_start, accepted_count)
-VALUES ($1, $2, 1)
-ON CONFLICT (tenant_id, minute_start) DO UPDATE
-SET accepted_count = tenant_admission.accepted_count + 1
-WHERE tenant_admission.accepted_count < $3
-RETURNING accepted_count
+WITH clock AS MATERIALIZED (
+    SELECT clock_timestamp() AS checked_at
+), bucket AS (
+    SELECT checked_at, date_trunc('minute', checked_at, 'UTC') AS minute_start
+    FROM clock
+), reservation AS (
+    INSERT INTO tenant_admission (tenant_id, minute_start, accepted_count)
+    SELECT $2, minute_start, 1 FROM bucket
+    ON CONFLICT (tenant_id, minute_start) DO UPDATE
+    SET accepted_count = tenant_admission.accepted_count + 1
+    WHERE tenant_admission.accepted_count < $3
+    RETURNING accepted_count
+)
+SELECT checked_at::timestamptz, minute_start::timestamptz,
+       EXISTS (SELECT FROM reservation) AS rate_allowed,
+       CASE WHEN $1::bigint > 0 AND EXISTS (SELECT FROM reservation) THEN (
+           SELECT count(*) FROM deliveries d
+           WHERE d.tenant_id = $2 AND d.state IN ('pending', 'retry_wait', 'in_flight')
+       ) ELSE 0 END::bigint AS active_count
+FROM bucket
 `
 
 type ReserveAdmissionParams struct {
-	TenantID    pgtype.UUID
-	MinuteStart pgtype.Timestamptz
-	RateLimit   int32
+	DeliveryCount int64
+	TenantID      pgtype.UUID
+	RateLimit     int32
 }
 
-func (q *Queries) ReserveAdmission(ctx context.Context, arg ReserveAdmissionParams) (int32, error) {
-	row := q.db.QueryRow(ctx, reserveAdmission, arg.TenantID, arg.MinuteStart, arg.RateLimit)
-	var accepted_count int32
-	err := row.Scan(&accepted_count)
-	return accepted_count, err
+type ReserveAdmissionRow struct {
+	CheckedAt   pgtype.Timestamptz
+	MinuteStart pgtype.Timestamptz
+	RateAllowed bool
+	ActiveCount int64
+}
+
+func (q *Queries) ReserveAdmission(ctx context.Context, arg ReserveAdmissionParams) (ReserveAdmissionRow, error) {
+	row := q.db.QueryRow(ctx, reserveAdmission, arg.DeliveryCount, arg.TenantID, arg.RateLimit)
+	var i ReserveAdmissionRow
+	err := row.Scan(
+		&i.CheckedAt,
+		&i.MinuteStart,
+		&i.RateAllowed,
+		&i.ActiveCount,
+	)
+	return i, err
 }
