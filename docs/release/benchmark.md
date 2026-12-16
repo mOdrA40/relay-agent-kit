@@ -140,3 +140,97 @@ runs do not establish a sustained capacity threshold. A follow-up benchmark
 can isolate the Windows-to-Docker database path by putting both processes on
 the same Linux host and measuring per-statement execution and WAL waits
 before adjusting pool size or batching.
+
+## Same-host Linux CPU and WAL profiling
+
+On 16 December 2026 the API handler, worker, k6 and PostgreSQL ran on the
+same Linux kernel in Docker Desktop's WSL2 VM. The Go fixture and k6 shared
+a host-networked tools container. PostgreSQL used a separate container on
+the same host, reached through its Linux loopback-published port. The VM
+had 2 vCPUs and 3.83 GiB RAM. Docker used the overlayfs storage driver,
+and PostgreSQL data lived in a disposable volume at `/var/lib/postgresql`.
+PostgreSQL 18.7 kept fsync, synchronous commit and full-page writes enabled.
+The fixture used Go 1.27.5, k6 2.4.0, a simulated receiver, 80 synthetic
+tenants, a 1 KiB request, one endpoint, and a 500-VU cap for the target rate.
+
+The instrumented Linux baseline used runtime commit `31c0836` and accepted
+366.03 events/s at p95 1,587.13 ms over 120 seconds. All 54,987 committed
+events delivered successfully. The load window consumed 200.44 CPU-seconds
+in PostgreSQL, 34.20 sampled CPU-seconds in the Go fixture and 31.80
+CPU-seconds in k6. A point sample during load measured 1.32 cores for
+PostgreSQL and 0.62 cores for the fixture and k6 combined. PostgreSQL
+generated 209.74 MB of WAL and recorded 27,567 WAL fsyncs with 109.15 seconds
+of cumulative fsync time, averaging 3.96 ms per operation. The backend
+samples included 266 active WALWrite lock observations across the two
+roles. The shared CPU budget and WAL synchronization both contributed to
+pressure at this load. An observed fsync time is aggregate backend I/O
+time and may overlap CPU work in other processes.
+In the baseline Go profile, Linux syscalls accounted for 39% of sampled
+flat CPU time. The pgx query path accounted for 38% cumulatively. These
+profile categories can overlap.
+
+During load, 21,075 of 21,480 attempt-history updates were HOT. That
+left little reason to tune the table fillfactor in this iteration.
+The worker now uses a shared claim loop and batches only up to its free
+execution slots. The normal default still has 16 delivery slots. Grouping
+claims reduces transaction and queue-scan work while preserving the
+same row locks, lease tokens, and separate durable publish boundary.
+
+### Matched short runs and pool sizing
+
+Each run offered 1,000 events/s for 25 seconds after a 10-second warm-up.
+The following database totals include load and drain. CPU and WAL per event
+use committed events, all of which delivered successfully.
+
+| Variant | API / worker pool | Accepted/s | Publish p95 (ms) | Committed and delivered | Claim calls | PostgreSQL CPU ms/event | WAL bytes/event |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Baseline | 20 / 20 | 346.48 | 1,640.95 | 12,283 | 12,461 | 6.23 | 5,194 |
+| Batched claims | 20 / 20 | 600.56 | 992.54 | 20,616 | 3,074 | 3.84 | 5,092 |
+| Batched claims | 8 / 8 | 533.64 | 1,181.00 | 17,998 | 2,671 | 3.09 | 5,098 |
+
+The matched 20/20 runs reduced aggregate elapsed SQL time for claim from
+251.65 to 23.95 seconds. During the load window, shared buffer hits from
+claim fell from 10.08 million to 1.59 million, with three shared block reads
+in each run. WAL fsyncs increased from 10,611 to 18,166 with
+the higher committed volume. WAL bytes per event moved about 2%, so most
+of the observed efficiency gain was in execution work rather than WAL
+volume. The 8/8 run used less PostgreSQL CPU per event and drained faster,
+with lower accepted throughput and higher publish p95 than 20/20. The
+sustained repeats use 20/20 to match the baseline.
+
+An exploratory 120-second batched run before the final cancellation check
+accepted 570.23 events/s at p95 1,183.76 ms. It delivered all 90,403 committed
+events in the load and drain windows. The sampled peak was 69,045 active
+deliveries, and drain took 112.90 seconds. PostgreSQL used 180.37 CPU-seconds
+during load and 321.56 through drain. Total WAL was 459.73 MB through drain,
+or 5,085 bytes per committed event, compared with 5,146 bytes in the Linux
+baseline. The higher arrival rate raised total WAL despite similar work per
+event. Receiver p95 rose from 91.17 to 132.61 seconds under the larger backlog.
+
+### Final repeat runs
+
+Each repeat offered 1,000 events/s with a 30-second warm-up, 120-second
+measurement, and up to 300 seconds for drain. CPU and WAL per event use
+load plus drain. The baseline used a 150-second drain limit and the same
+load window. All windows completed drain within both limits in the rows below.
+
+| Run | Accepted/s | Publish p95 (ms) | Committed and delivered | Dropped iterations | Drain (s) | PostgreSQL CPU ms/event | WAL bytes/event |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Linux baseline | 366.03 | 1,587.13 | 54,987 | 94,533 | 72.43 | 5.69 | 5,146 |
+| 1 | 501.43 | 1,202.15 | 76,115 | 73,398 | 77.11 | 3.52 | 5,081 |
+| 2 | 524.14 | 1,196.39 | 83,629 | 65,884 | 130.15 | 4.28 | 5,116 |
+| 3 | 514.08 | 1,156.67 | 78,574 | 70,980 | 101.09 | 3.57 | 5,095 |
+
+The 25-second, 500-offered/s probe accepted 487.64/s at publish p95
+556.74 ms. All 17,106 committed events delivered successfully after a
+22.94-second drain.
+
+The final median was 514.08 accepted events/s and 1,196.39 ms publish p95.
+Against the single Linux sustained baseline, throughput rose 40.4% and
+p95 fell 24.6%. All 238,318 committed events delivered successfully, with
+zero dead or pending at the end of drain. Receiver p95 was 114–133 seconds
+and the largest sampled backlog was 63,848 deliveries. The 1,000/s and
+100 ms target remains unmet. The local run demonstrates improvement on
+two shared vCPUs under durable writes. A follow-up can run PostgreSQL on
+dedicated durable storage with more CPU and move k6 to a separate host
+to quantify the remaining CPU and WAL limits. [Raw summaries](results/)

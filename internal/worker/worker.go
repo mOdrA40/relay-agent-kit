@@ -53,6 +53,7 @@ func DefaultConfig() Config {
 }
 
 const leaseMargin = time.Second
+const claimBatchLimit = 32
 
 var ErrDrainTimeout = errors.New("delivery drain timeout")
 
@@ -92,18 +93,26 @@ func ValidateConfig(cfg Config) error {
 	return nil
 }
 
-// Run starts one claim loop per execution slot plus a separate reaper. On
-// cancellation, claims and reaping stop first. In-flight work can use only the
-// configured drain period, after which Run cancels their context and joins
-// them. Transport and queue methods must honor cancellation. The owner can
-// close the pool after Run returns.
+// Run shares one claim loop across the execution slots and starts a separate
+// reaper. Cancellation stops new claims and reaping. Committed claims can
+// finish within the configured drain period before their context is canceled.
 func (w *Worker) Run(ctx context.Context) error {
 	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
+	jobs := make(chan store.Claim, w.cfg.Concurrency)
+	completed := make(chan struct{}, w.cfg.Concurrency)
 	var wg sync.WaitGroup
 	for range w.cfg.Concurrency {
-		wg.Go(func() { w.runSlot(ctx, work) })
+		wg.Go(func() {
+			for claim := range jobs {
+				if !w.process(work, claim) {
+					wait(ctx, jitter(w.cfg.PollInterval))
+				}
+				completed <- struct{}{}
+			}
+		})
 	}
+	wg.Go(func() { w.claim(ctx, jobs, completed) })
 	wg.Go(func() { w.reap(ctx) })
 
 	<-ctx.Done()
@@ -124,23 +133,51 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 }
 
-func (w *Worker) runSlot(claims, work context.Context) {
+func (w *Worker) claim(claims context.Context, jobs chan<- store.Claim, completed <-chan struct{}) {
+	defer close(jobs)
+	free := w.cfg.Concurrency
+	// Keep the aggregate idle poll frequency of the former per-slot loops.
+	interval := max(time.Millisecond, w.cfg.PollInterval/time.Duration(w.cfg.Concurrency))
 	for claims.Err() == nil {
+		if free == 0 {
+			select {
+			case <-claims.Done():
+				return
+			case <-completed:
+				free++
+			}
+			continue
+		}
+		for len(completed) > 0 {
+			<-completed
+			free++
+		}
 		ctx, cancel := context.WithTimeout(claims, w.cfg.DBTimeout)
-		items, err := w.queue.Claim(ctx, 1, w.cfg.Lease)
+		items, err := w.queue.Claim(ctx, int32(min(free, claimBatchLimit)), w.cfg.Lease)
 		cancel()
+		if err == nil && len(items) > 0 {
+			// Capacity was reserved before claiming. Hand off every committed
+			// claim even if shutdown began while the database call completed.
+			for _, item := range items {
+				jobs <- item
+				free--
+			}
+			continue
+		}
+		delay := interval
 		if err != nil && claims.Err() == nil {
 			w.metrics.DBError("claim")
 			w.log.Warn("delivery claim failed")
+			delay = w.cfg.PollInterval
 		}
-		if err == nil && len(items) == 1 && w.process(work, items[0]) {
-			continue
-		}
-		interval := w.cfg.PollInterval
-		if !wait(claims, interval-interval/4+sample(interval/2)) {
+		if !wait(claims, jitter(delay)) {
 			return
 		}
 	}
+}
+
+func jitter(interval time.Duration) time.Duration {
+	return interval - interval/4 + sample(interval/2)
 }
 
 func (w *Worker) process(work context.Context, claim store.Claim) bool {

@@ -15,6 +15,8 @@ Tenant shards keep offered traffic within the per-tenant minute quota.
 | RELAY_BENCH_PAYLOAD | 1024 | Publish request bytes, up to 65536 |
 | RELAY_BENCH_PROFILE | normal | normal, slow (500 ms) or fault (roughly 10% first-attempt 503) |
 | RELAY_BENCH_DRAIN | 120 | Maximum seconds to drain before reporting remaining work |
+| RELAY_BENCH_API_POOL | 20 | Maximum API PostgreSQL connections for pool tuning experiments |
+| RELAY_BENCH_WORKER_POOL | 20 | Maximum worker PostgreSQL connections for pool tuning experiments |
 | RELAY_BENCH_DIAGNOSTICS | 0 | Set to 1 for connection pool and PostgreSQL wait diagnostics |
 
 ```sh
@@ -51,3 +53,26 @@ exit. Wait times sum across concurrent requests. PostgreSQL backend counts
 sum five-second snapshots by role, state and wait event. The `none` category
 means no PostgreSQL wait event was reported at sampling time. These counts
 estimate relative occupancy and cannot measure the duration of individual waits.
+
+For same-host Linux measurements, run `make bench` with Go, k6 and the
+Docker daemon on the same Linux host. On Docker Desktop the Linux fixture
+can also run inside the Docker VM using a trusted Go tools container with
+`--network host`, the Docker socket mounted at `/var/run/docker.sock`,
+and `TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1`. Mount the source and the verified
+Linux k6 binary into that container. PostgreSQL still uses a disposable
+container with a dynamically assigned loopback port.
+
+```sh
+RELAY_BENCH_DIAGNOSTICS=1 RELAY_BENCH_RATE=1000 RELAY_BENCH_WARMUP=30 \
+  RELAY_BENCH_DURATION=120 RELAY_BENCH_DRAIN=300 make bench
+```
+
+Diagnostics enable `pg_stat_statements` and I/O timing on the disposable
+instance. The report includes WAL bytes, WAL writes and fsync time, elapsed
+execution time by known SQL operation, and HOT update counts. PostgreSQL CPU
+comes from the container's Linux cgroup when available. k6 CPU comes from its
+process usage. The Go profile samples the API and worker together. Statement
+execution time and WAL I/O time can add up across concurrent backends.
+See the PostgreSQL 18 references for
+[`pg_stat_statements`](https://www.postgresql.org/docs/18/pgstatstatements.html) and
+[I/O and WAL statistics](https://www.postgresql.org/docs/18/monitoring-stats.html).

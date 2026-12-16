@@ -147,12 +147,15 @@ func TestWorkerRunsOnlyFreeSlotsAndDrains(t *testing.T) {
 	var claims atomic.Int32
 	q := testQueue{
 		claim: func(_ context.Context, limit int32, lease time.Duration) ([]store.Claim, error) {
-			n := claims.Add(1)
-			if limit != 1 || lease != cfg.Lease || n > int32(cfg.Concurrency) {
+			if claims.Add(1) != 1 || limit != int32(cfg.Concurrency) || lease != cfg.Lease {
 				return nil, errors.New("over-claim")
 			}
-			id := pgtype.UUID{Bytes: [16]byte{byte(n)}, Valid: true}
-			return []store.Claim{{ID: id, EventID: id, Attempt: 1}}, nil
+			items := make([]store.Claim, 0, limit)
+			for i := range limit {
+				id := pgtype.UUID{Bytes: [16]byte{byte(i)}, Valid: true}
+				items = append(items, store.Claim{ID: id, EventID: id, Attempt: 1})
+			}
+			return items, nil
 		},
 		dispatchable: func(context.Context, store.Claim, time.Duration) (bool, bool, error) {
 			return true, true, nil
@@ -179,7 +182,7 @@ func TestWorkerRunsOnlyFreeSlotsAndDrains(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- w.Run(ctx) }()
 	a, b := take(t, entered), take(t, entered)
-	if a.ID == b.ID || claims.Load() != 2 {
+	if a.ID == b.ID || claims.Load() != 1 {
 		t.Fatal("duplicate job or excess claims")
 	}
 	cancel()
@@ -187,8 +190,106 @@ func TestWorkerRunsOnlyFreeSlotsAndDrains(t *testing.T) {
 	for range 2 {
 		take(t, finished)
 	}
-	if err := take(t, done); err != nil || claims.Load() != 2 {
+	if err := take(t, done); err != nil || claims.Load() != 1 {
 		t.Fatalf("did not drain cleanly, claims=%d err=%v", claims.Load(), err)
+	}
+}
+
+func TestWorkerDrainsBatchCommittedDuringShutdown(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Concurrency = 2
+	claiming := make(chan struct{}, 1)
+	var sent atomic.Int32
+	q := testQueue{
+		claim: func(ctx context.Context, limit int32, _ time.Duration) ([]store.Claim, error) {
+			if limit != int32(cfg.Concurrency) {
+				return nil, errors.New("incorrect claim capacity")
+			}
+			claiming <- struct{}{}
+			<-ctx.Done()
+			return []store.Claim{{Attempt: 1}, {Attempt: 1}}, nil
+		},
+		dispatchable: func(context.Context, store.Claim, time.Duration) (bool, bool, error) {
+			return true, true, nil
+		},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := testWorker(t, cfg, q, func(ctx context.Context, _ store.Claim) (webhook.Response, error) {
+		if ctx.Err() != nil {
+			return webhook.Response{}, ctx.Err()
+		}
+		sent.Add(1)
+		return webhook.Response{Status: 204}, nil
+	}, io.Discard)
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	take(t, claiming)
+	cancel()
+	if err := take(t, done); err != nil || sent.Load() != 2 {
+		t.Fatalf("committed batch drain sent=%d err=%v", sent.Load(), err)
+	}
+}
+
+func TestWorkerRefillsOnlyReleasedSlot(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Concurrency = 2
+	limits := make(chan int32, 2)
+	entered := make(chan int32, 3)
+	releaseFirst := make(chan struct{})
+	releaseRemaining := make(chan struct{})
+	var calls int
+	q := testQueue{
+		claim: func(_ context.Context, limit int32, _ time.Duration) ([]store.Claim, error) {
+			calls++
+			switch calls {
+			case 1:
+				limits <- limit
+				return []store.Claim{{Attempt: 1}, {Attempt: 2}}, nil
+			case 2:
+				limits <- limit
+				return []store.Claim{{Attempt: 3}}, nil
+			default:
+				return nil, errors.New("unexpected claim")
+			}
+		},
+		dispatchable: func(context.Context, store.Claim, time.Duration) (bool, bool, error) {
+			return true, true, nil
+		},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w := testWorker(t, cfg, q, func(ctx context.Context, c store.Claim) (webhook.Response, error) {
+		entered <- c.Attempt
+		release := releaseRemaining
+		if c.Attempt == 1 {
+			release = releaseFirst
+		}
+		select {
+		case <-release:
+			return webhook.Response{Status: 204}, nil
+		case <-ctx.Done():
+			return webhook.Response{}, ctx.Err()
+		}
+	}, io.Discard)
+	done := make(chan error, 1)
+	go func() { done <- w.Run(ctx) }()
+	if limit := take(t, limits); limit != 2 {
+		t.Errorf("initial claim limit = %d, want 2", limit)
+	}
+	take(t, entered)
+	take(t, entered)
+	close(releaseFirst)
+	if limit := take(t, limits); limit != 1 {
+		t.Errorf("replacement claim limit = %d, want 1", limit)
+	}
+	if attempt := take(t, entered); attempt != 3 {
+		t.Errorf("replacement attempt = %d, want 3", attempt)
+	}
+	cancel()
+	close(releaseRemaining)
+	if err := take(t, done); err != nil || calls != 2 {
+		t.Fatalf("claims=%d, drain error=%v", calls, err)
 	}
 }
 

@@ -86,6 +86,8 @@ func TestK6Benchmark(t *testing.T) {
 	fanout := benchNumber(t, "RELAY_BENCH_FANOUT", 1, 1, 5)
 	size := benchNumber(t, "RELAY_BENCH_PAYLOAD", 1024, 1024, 65536)
 	drain := benchNumber(t, "RELAY_BENCH_DRAIN", 120, 1, 600)
+	apiConnections := int32(benchNumber(t, "RELAY_BENCH_API_POOL", 20, 1, 64))
+	workerConnections := int32(benchNumber(t, "RELAY_BENCH_WORKER_POOL", 20, 1, 64))
 	diagnostics := benchNumber(t, "RELAY_BENCH_DIAGNOSTICS", 0, 0, 1) == 1
 	profile := os.Getenv("RELAY_BENCH_PROFILE")
 	if profile == "" {
@@ -101,7 +103,11 @@ func TestK6Benchmark(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(warmup+duration+drain+90)*time.Second)
 	defer cancel()
-	db, adminURL, apiURL, workerURL := testDB(t, ctx)
+	db, adminURL, apiURL, workerURL := testBenchDB(t, ctx, diagnostics)
+	if diagnostics {
+		_, err = db.Exec(ctx, "CREATE EXTENSION pg_stat_statements")
+		requireOK(t, err)
+	}
 	var fsync, synchronous, fullPages string
 	requireOK(t, db.QueryRow(ctx, "SELECT current_setting('fsync'), current_setting('synchronous_commit'), current_setting('full_page_writes')").Scan(&fsync, &synchronous, &fullPages))
 	if fsync != "on" || synchronous != "on" || fullPages != "on" {
@@ -110,10 +116,10 @@ func TestK6Benchmark(t *testing.T) {
 	adminPool, err := store.Open(ctx, adminURL, 5*time.Second, 2)
 	requireOK(t, err)
 	defer adminPool.Close()
-	apiPool, err := store.Open(ctx, apiURL, 5*time.Second, 20)
+	apiPool, err := store.Open(ctx, apiURL, 5*time.Second, apiConnections)
 	requireOK(t, err)
 	defer apiPool.Close()
-	workerPool, err := store.Open(ctx, workerURL, 5*time.Second, 20)
+	workerPool, err := store.Open(ctx, workerURL, 5*time.Second, workerConnections)
 	requireOK(t, err)
 	defer workerPool.Close()
 	vault, err := webhook.NewVault(base64.StdEncoding.EncodeToString(randomBytes()), "bench-fixture")
@@ -144,6 +150,11 @@ func TestK6Benchmark(t *testing.T) {
 	requireOK(t, err)
 	requireOK(t, os.WriteFile(keyFile, encoded, 0o600))
 	outPath := filepath.Join(dir, "k6.json")
+	var pgBefore, pgAfter, pgDrained benchPGSnapshot
+	if diagnostics {
+		pgBefore, err = snapshotBenchPG(ctx, db)
+		requireOK(t, err)
+	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	var mu sync.Mutex
 	latencies := make([]float64, 0)
@@ -240,6 +251,10 @@ func TestK6Benchmark(t *testing.T) {
 	pprof.StopCPUProfile()
 	requireOK(t, cpu.Close())
 	requireOK(t, runErr)
+	if diagnostics {
+		pgAfter, err = snapshotBenchPG(ctx, db)
+		requireOK(t, err)
+	}
 	drainStarted := time.Now()
 	deadline := drainStarted.Add(time.Duration(drain) * time.Second)
 	var total, want, succeeded, dead, remaining, attempts int
@@ -256,6 +271,11 @@ func TestK6Benchmark(t *testing.T) {
 			t.Fatal("benchmark context ended")
 		case <-time.After(500 * time.Millisecond):
 		}
+	}
+	drainSeconds := time.Since(drainStarted).Seconds()
+	if diagnostics {
+		pgDrained, err = snapshotBenchPG(ctx, db)
+		requireOK(t, err)
 	}
 	mu.Lock()
 	samples := slices.Clone(latencies)
@@ -278,8 +298,9 @@ func TestK6Benchmark(t *testing.T) {
 		"tenants": len(keys), "k6": strings.TrimSpace(string(version)), "go": runtime.Version(), "host_cpus": runtime.NumCPU(),
 		"goos": runtime.GOOS, "goarch": runtime.GOARCH, "gomaxprocs": runtime.GOMAXPROCS(0),
 		"accepted": accepted, "accepted_per_second": float64(measured) / float64(duration), "events": total, "expected_deliveries": want, "pg": "18.7",
-		"succeeded": succeeded, "dead": dead, "pending": remaining, "attempts": attempts, "drain_seconds": time.Since(drainStarted).Seconds(),
-		"receiver_e2e_ms_p50_p95_p99": percentiles, "api_pool": 20, "worker_pool": 20, "worker_slots": 16,
+		"succeeded": succeeded, "dead": dead, "pending": remaining, "attempts": attempts, "drain_seconds": drainSeconds,
+		"receiver_e2e_ms_p50_p95_p99": percentiles, "api_pool": apiConnections, "worker_pool": workerConnections,
+		"worker_slots": worker.DefaultConfig().Concurrency,
 	}
 	if commit, err := exec.Command("git", "rev-parse", "HEAD").Output(); err == nil {
 		result["base_commit"] = strings.TrimSpace(string(commit))
@@ -303,6 +324,9 @@ func TestK6Benchmark(t *testing.T) {
 			"pg_samples":               pgSamples,
 			"pg_sample_errors":         pgSampleErrors,
 			"pg_backend_sample_counts": pgWaits,
+			"pg_load":                  benchPGDelta(pgBefore, pgAfter),
+			"pg_load_and_drain":        benchPGDelta(pgBefore, pgDrained),
+			"k6_process_cpu_seconds":   (k6.ProcessState.UserTime() + k6.ProcessState.SystemTime()).Seconds(),
 		}
 	}
 	result["fsync"] = fsync
