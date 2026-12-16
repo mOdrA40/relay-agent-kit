@@ -1,0 +1,43 @@
+# Local load and fault benchmark
+
+Use k6 2.4.0 on PATH, Go 1.27.5, Docker and GNU Make. On Windows use Git Bash
+on PATH and mingw32-make bench. The benchmark provisions synthetic tenants,
+random credentials and PostgreSQL. k6 can only address its loopback fixture.
+PostgreSQL must have fsync, synchronous commit and full-page writes enabled.
+Tenant shards keep offered traffic within the per-tenant minute quota.
+
+| Environment variable | Default | Description |
+|---|---:|---|
+| RELAY_BENCH_RATE | 100 | Offered events per second |
+| RELAY_BENCH_WARMUP | 30 | Warm-up seconds |
+| RELAY_BENCH_DURATION | 120 | Measurement seconds |
+| RELAY_BENCH_FANOUT | 1 | Endpoints per event, up to 5 |
+| RELAY_BENCH_PAYLOAD | 1024 | Publish request bytes, up to 65536 |
+| RELAY_BENCH_PROFILE | normal | normal, slow (500 ms) or fault (roughly 10% first-attempt 503) |
+| RELAY_BENCH_DRAIN | 120 | Maximum seconds to drain before reporting remaining work |
+
+```sh
+RELAY_BENCH_RATE=1000 RELAY_BENCH_FANOUT=1 RELAY_BENCH_PAYLOAD=1024 make bench
+RELAY_BENCH_RATE=100 RELAY_BENCH_FANOUT=5 RELAY_BENCH_PAYLOAD=65536 RELAY_BENCH_PROFILE=slow make bench
+RELAY_BENCH_RATE=250 RELAY_BENCH_FANOUT=5 RELAY_BENCH_PROFILE=fault make bench
+```
+
+Run one profile at a time. Repeat the selected rates and payload/fan-out
+combinations described in the [test plan](../docs/TESTING.md). The load driver
+uses k6 constant arrival rate. Its dropped iterations include warm-up and
+measurement. The throughput metric counts measurement-phase 202s. The API
+handler is real, the listener belongs to the test fixture, and the receiver
+transport is simulated. Receiver latency ends at simulated receipt, before
+finalization. Delivery throughput includes warm-up and drain.
+
+Use `sh bench/matrix.sh` for the full matrix with three runs per combination.
+The full matrix takes several hours. To select a subset, set
+`RELAY_MATRIX_PROFILES`, `RELAY_MATRIX_RATES`, `RELAY_MATRIX_FANOUTS` or
+`RELAY_MATRIX_PAYLOADS` to space-separated lists.
+
+Each run writes k6.json, reconciliation.json and a Go CPU profile under
+.tools/m7-bench. DB connections and queue depth are sampled every five seconds.
+Counters are reconciled with durable PostgreSQL rows after drain. Outstanding
+work is reported separately. CPU profiles cover the Go fixture process and omit
+k6 and PostgreSQL. Report host and Docker resources, load-generator drops and
+concurrent workload when using these results as release evidence.

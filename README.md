@@ -72,7 +72,7 @@ Compose tidak memublikasikan PostgreSQL atau listener kesehatan. Di loopback set
 
 Periksa readiness dan metrik API dari dalam container dengan `docker compose exec api /bin/relay-api readycheck` dan `docker compose exec api /bin/relay-api metricscheck`. Keduanya menggunakan listener privat. Untuk melihat estimasi cleanup tanpa menghapus data, jalankan `docker compose run --rm admin cleanup --tenant TENANT_UUID`. Masa retensi minimum 168 jam.
 
-`make test-integration` menguji antrean M3 dengan PostgreSQL nyata dan transport simulasi di database sementara. Cara menyiapkan role worker saat upgrade tercantum di [runbook](docs/runbooks/OPERATIONS.md).
+`make test-integration` menguji antrean dan siklus delivery dengan PostgreSQL nyata serta transport simulasi di database sementara. Cara menyiapkan role worker saat upgrade tercantum di [runbook](docs/runbooks/OPERATIONS.md).
 
 ```sh
 docker build --target tools -t relay-tools:m0 .
@@ -82,7 +82,19 @@ make test-integration
 
 Di PowerShell gunakan `docker run --rm -v "${PWD}:/src" relay-tools:m0 make check`. Untuk Git Bash di Windows gunakan `$(pwd -W)` sebagai path host bila Docker memerlukan path Windows. Image tools ditujukan untuk Linux amd64. Pengujian integrasi memerlukan Go 1.27.5, GNU Make, sh, curl, OpenSSL, Docker dan Compose di host. Testcontainers menguji PostgreSQL 18.7, lalu Compose menguji proses sebenarnya di proyek terpisah dengan database tmpfs.
 
-Untuk menjalankan `make generate` atau `make check` langsung di host, gunakan versi di [dependency-lock](docs/dependency-lock.md), utilitas shell POSIX dan compiler C 64-bit untuk race. Di Windows gunakan `mingw32-make` bila `make` tidak tersedia, tambahkan Git usr/bin ke PATH dan set `MSYS_NO_PATHCONV=1` untuk smoke. Pastikan bin Go 1.27.5 berada di depan Go lama di PATH agar govulncheck membaca versi yang benar. Target `bench` belum tersedia sampai M7.
+Untuk menjalankan `make generate` atau `make check` langsung di host, gunakan versi di [dependency-lock](docs/dependency-lock.md), utilitas shell POSIX dan compiler C 64-bit untuk race. Di Windows gunakan `mingw32-make` bila `make` tidak tersedia, tambahkan Git usr/bin ke PATH dan set `MSYS_NO_PATHCONV=1` untuk smoke. Pastikan bin Go 1.27.5 berada di depan Go lama di PATH agar govulncheck membaca versi yang benar.
+
+## Release candidate
+
+- Jalankan `make check`, `make test-fuzz`, dan `make test-integration`. Jalankan juga suite integrasi PostgreSQL dengan race detector. Detail cakupan ada di [verifikasi rilis](docs/release/verification.md).
+- Reproduksi beban sintetis dengan `make bench` dan k6 versi yang dipatok. Lihat [hasil benchmark](docs/release/benchmark.md) dan [panduan benchmark](bench/README.md).
+- Sebelum aktivasi, siapkan firewall egress, TLS, pemisahan role DB, backup terenkripsi, dan uji restore sesuai [runbook](docs/runbooks/OPERATIONS.md).
+
+Relay dapat mengirim ulang event setelah hasil yang ambigu. Receiver perlu
+deduplikasi dengan ID event yang stabil. Satu PostgreSQL tetap menjadi titik
+kegagalan tunggal. Fairness antrean bersifat best effort, dan rotasi key tidak
+menyediakan dua tanda tangan dari sender. Hasil benchmark lokal berlaku untuk
+fixture dan konfigurasi yang diukur.
 
 
 ## Target

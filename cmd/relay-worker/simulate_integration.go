@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"time"
@@ -23,7 +24,26 @@ func simulate(ctx context.Context, logger *slog.Logger) error {
 	if err := queue.Ready(ctx); err != nil {
 		return err
 	}
-	fake := worker.TransportFunc(func(context.Context, store.Claim) (webhook.Response, error) {
+	mode := os.Getenv("RELAY_TEST_RELEASE_FIXTURE")
+	fake := worker.TransportFunc(func(sendCtx context.Context, claim store.Claim) (webhook.Response, error) {
+		if mode == "lifecycle" {
+			var body struct{ Type string }
+			if err := json.Unmarshal(claim.Body, &body); err != nil {
+				return webhook.Response{}, err
+			}
+			switch body.Type {
+			case "fixture.reject":
+				return webhook.Response{Status: 400}, nil
+			case "fixture.retry":
+				if claim.Attempt == 1 {
+					return webhook.Response{Status: 503, RetryAfter: time.Second}, nil
+				}
+			case "fixture.crash":
+				logger.Info("fixture claim waiting")
+				<-sendCtx.Done()
+				return webhook.Response{}, sendCtx.Err()
+			}
+		}
 		return webhook.Response{Status: 204}, nil
 	})
 	process, err := worker.New(queue, fake, worker.DefaultConfig(), logger)

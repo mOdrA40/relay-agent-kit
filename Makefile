@@ -1,6 +1,6 @@
 SHELL := sh
 export GOTOOLCHAIN := go1.27.5
-.PHONY: check fmt-check generate generate-check lint test test-race test-integration vuln build smoke bench
+.PHONY: check fmt-check generate generate-check lint test test-race test-integration test-fuzz vuln build smoke bench
 
 check: fmt-check generate-check lint test test-race vuln build
 	go mod tidy -diff
@@ -35,6 +35,11 @@ test-integration:
 	TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration -count=1 -timeout=3m ./...
 	sh tests/integration/m0.sh "$(MAKE)"
 
+test-fuzz:
+	go test ./internal/webhook -run '^$$' -fuzz '^FuzzDestinationPolicy$$' -fuzztime=5s -parallel=2
+	go test ./internal/webhook -run '^$$' -fuzz '^FuzzRetryAfterBounds$$' -fuzztime=5s -parallel=2
+	go test ./internal/webhook -run '^$$' -fuzz '^FuzzSignatureReference$$' -fuzztime=5s -parallel=2
+
 vuln:
 	@govulncheck -version | grep -F 'Scanner: govulncheck@v1.11.0'
 	govulncheck ./...
@@ -47,5 +52,4 @@ smoke:
 	docker compose exec -T worker /bin/relay-worker healthcheck
 
 bench:
-	@echo 'No load profile until M7 (k6 v2.4.0).' >&2
-	@exit 1
+	sh bench/run.sh

@@ -21,7 +21,10 @@ used [Go history](https://go.dev/doc/devel/release#go1.27.5) and the
 | [golangci-lint](https://github.com/golangci/golangci-lint/releases/tag/v2.16.0) | v2.16.0 | GPL-3.0, development only, built with Go 1.27.4 |
 | [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck@v1.11.0) | v1.11.0 | BSD-3-Clause, build with Go 1.27.5 |
 | [checkout](https://github.com/actions/checkout/tree/v6.1.0) | v6.1.0 at d23441a48e516b6c34aea4fa41551a30e30af803 | MIT, CI only |
-| [k6](https://github.com/grafana/k6/releases/tag/v2.4.0) | v2.4.0 | AGPL-3.0, reserved for M7, untested |
+| [k6](https://github.com/grafana/k6/releases/tag/v2.4.0) | v2.4.0 | AGPL-3.0, external benchmark tool only |
+
+The M7 Windows amd64 k6 release ZIP was checked against upstream SHA-256
+`aaa90b3afc336faf90172c7addf45c4f41305f6f188e3d564f79466e80ac68e3`.
 
 The go.mod indirect dependencies pgpassfile, pgservicefile, puddle, interpolate
 and multierr use MIT. x/sync and x/text use BSD-3-Clause. Checked their module

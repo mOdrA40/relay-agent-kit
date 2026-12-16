@@ -16,7 +16,14 @@ dc() {
   docker compose --env-file .env.example -p "$project" -f compose.yaml -f compose.test.yaml "$@"
 }
 dc config -q
-trap 'dc down --timeout 10' EXIT
+fixture="${project}-fixture"
+fixture_image="${project}-worker-fixture:m7"
+cleanup_test() {
+  docker container rm -f "$fixture" >/dev/null 2>&1 || true
+  dc unpause postgres >/dev/null 2>&1 || true
+  dc down --timeout 10
+}
+trap cleanup_test EXIT
 dc build migrate
 dc up -d --wait --wait-timeout 90 api worker
 dc run --rm --no-deps migrate
@@ -51,6 +58,8 @@ if dc exec -T worker /bin/relay-worker simulate >/dev/null 2>&1; then
   echo 'standard worker image unexpectedly enabled simulation' >&2
   exit 1
 fi
+
+. tests/integration/release-lifecycle.sh
 
 # Only synthetic rows enter the tmpfs-backed PostgreSQL instance.
 dc exec -T postgres psql -Xq -v ON_ERROR_STOP=1 -U postgres -d relay -v tenant="$tenant" <<'SQL'
@@ -117,6 +126,24 @@ BEGIN
 END $$;
 SQL
 echo 'Backup restore verified queued fixture, migration metadata, role grants and tenant isolation'
+
+dc pause postgres
+dc exec -T api /bin/relay-api healthcheck
+if dc exec -T api /bin/relay-api readycheck >/dev/null 2>&1; then
+  echo 'API unexpectedly ready while PostgreSQL was paused' >&2
+  exit 1
+fi
+dc unpause postgres
+tries=0
+until dc exec -T api /bin/relay-api readycheck >/dev/null 2>&1; do
+  tries=$((tries+1))
+  if test "$tries" -ge 15; then
+    echo 'API did not reconnect after PostgreSQL resumed' >&2
+    exit 1
+  fi
+  sleep 1
+done
+echo 'API readiness recovered after PostgreSQL resumed'
 
 # The temporary Postgres service is no longer needed after the rehearsal.
 dc stop postgres

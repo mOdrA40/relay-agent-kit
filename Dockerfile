@@ -17,6 +17,14 @@ RUN go mod download && go mod verify
 COPY . .
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false -o /out/ ./cmd/...
 
+FROM build AS integration-build
+RUN CGO_ENABLED=0 go build -mod=readonly -tags=integration -trimpath -buildvcs=false -o /fixture/relay-worker ./cmd/relay-worker
+
+FROM scratch AS integration-worker
+COPY --from=integration-build /fixture/relay-worker /bin/relay-worker
+USER 65532:65532
+ENTRYPOINT ["/bin/relay-worker"]
+
 FROM scratch
 COPY --from=build /out/ /bin/
 COPY --from=base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

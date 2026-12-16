@@ -1,0 +1,259 @@
+//go:build integration
+
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"runtime/pprof"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"relay.local/relay/internal/auth"
+	"relay.local/relay/internal/httpapi"
+	"relay.local/relay/internal/store"
+	"relay.local/relay/internal/webhook"
+	"relay.local/relay/internal/worker"
+)
+
+func benchNumber(t *testing.T, name string, fallback, low, high int) int {
+	t.Helper()
+	raw := os.Getenv(name)
+	if raw == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < low || n > high {
+		t.Fatalf("invalid %s", name)
+	}
+	return n
+}
+
+func TestK6Benchmark(t *testing.T) {
+	if os.Getenv("RELAY_BENCH") != "1" {
+		t.Skip("opt-in load benchmark")
+	}
+	rate := benchNumber(t, "RELAY_BENCH_RATE", 100, 1, 1000)
+	duration := benchNumber(t, "RELAY_BENCH_DURATION", 120, 1, 300)
+	warmup := benchNumber(t, "RELAY_BENCH_WARMUP", 30, 1, 60)
+	fanout := benchNumber(t, "RELAY_BENCH_FANOUT", 1, 1, 5)
+	size := benchNumber(t, "RELAY_BENCH_PAYLOAD", 1024, 1024, 65536)
+	drain := benchNumber(t, "RELAY_BENCH_DRAIN", 120, 1, 600)
+	profile := os.Getenv("RELAY_BENCH_PROFILE")
+	if profile == "" {
+		profile = "normal"
+	}
+	if profile != "normal" && profile != "slow" && profile != "fault" {
+		t.Fatal("invalid benchmark profile")
+	}
+	version, err := exec.Command("k6", "version").Output()
+	requireOK(t, err)
+	if fields := strings.Fields(string(version)); len(fields) < 2 || fields[1] != "v2.4.0" {
+		t.Fatal("benchmark requires k6 v2.4.0")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(warmup+duration+drain+90)*time.Second)
+	defer cancel()
+	db, adminURL, apiURL, workerURL := testDB(t, ctx)
+	var fsync, synchronous, fullPages string
+	requireOK(t, db.QueryRow(ctx, "SELECT current_setting('fsync'), current_setting('synchronous_commit'), current_setting('full_page_writes')").Scan(&fsync, &synchronous, &fullPages))
+	if fsync != "on" || synchronous != "on" || fullPages != "on" {
+		t.Fatal("benchmark requires durable PostgreSQL settings")
+	}
+	adminPool, err := store.Open(ctx, adminURL, 5*time.Second, 2)
+	requireOK(t, err)
+	defer adminPool.Close()
+	apiPool, err := store.Open(ctx, apiURL, 5*time.Second, 20)
+	requireOK(t, err)
+	defer apiPool.Close()
+	workerPool, err := store.Open(ctx, workerURL, 5*time.Second, 20)
+	requireOK(t, err)
+	defer workerPool.Close()
+	vault, err := webhook.NewVault(base64.StdEncoding.EncodeToString(randomBytes()), "bench-fixture")
+	requireOK(t, err)
+	handler := httpapi.New(store.New(apiPool), vault, 5*time.Second)
+	api := httptest.NewServer(handler)
+	defer api.Close()
+	f := &eventFixture{ctx: ctx, handler: handler}
+	admin := store.New(adminPool)
+	// Per-tenant peak remains below 1,000/minute at the offered rate.
+	keys := make([]string, max(2, (rate*60+749)/750))
+	for i := range keys {
+		tenant, err := admin.CreateTenant(ctx, fmt.Sprintf("benchmark tenant %d", i))
+		requireOK(t, err)
+		key, digest := auth.NewKey()
+		_, err = admin.CreateKey(ctx, tenant, digest)
+		requireOK(t, err)
+		keys[i] = key
+		for range fanout {
+			f.endpoint(t, key, "bench.created")
+		}
+	}
+	dir, err := filepath.Abs(filepath.Join("..", "..", ".tools", "m7-bench", time.Now().UTC().Format("20060102T150405.000000000")+"-"+profile))
+	requireOK(t, err)
+	requireOK(t, os.MkdirAll(dir, 0o700))
+	keyFile := filepath.Join(t.TempDir(), "keys.json")
+	encoded, err := json.Marshal(keys)
+	requireOK(t, err)
+	requireOK(t, os.WriteFile(keyFile, encoded, 0o600))
+	outPath := filepath.Join(dir, "k6.json")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var mu sync.Mutex
+	latencies := make([]float64, 0)
+	fake := worker.TransportFunc(func(sendCtx context.Context, c store.Claim) (webhook.Response, error) {
+		if profile == "slow" {
+			delay := time.NewTimer(500 * time.Millisecond)
+			defer delay.Stop()
+			select {
+			case <-delay.C:
+			case <-sendCtx.Done():
+				return webhook.Response{}, sendCtx.Err()
+			}
+		}
+		if profile == "fault" && c.Attempt == 1 && c.ID.Bytes[0]%10 == 0 {
+			return webhook.Response{Status: 503, RetryAfter: time.Second}, nil
+		}
+		var wire struct {
+			Timestamp time.Time `json:"timestamp"`
+		}
+		if err := json.Unmarshal(c.Body, &wire); err != nil {
+			return webhook.Response{}, err
+		}
+		mu.Lock()
+		latencies = append(latencies, float64(time.Since(wire.Timestamp))/float64(time.Millisecond))
+		mu.Unlock()
+		return webhook.Response{Status: 204}, nil
+	})
+	process, err := worker.New(store.New(workerPool), fake, worker.DefaultConfig(), logger)
+	requireOK(t, err)
+	work, cancelWork := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- process.Run(work) }()
+	defer func() { cancelWork(); requireOK(t, <-done) }()
+	script, err := filepath.Abs(filepath.Join("..", "..", "bench", "publish.js"))
+	requireOK(t, err)
+	k6 := exec.CommandContext(ctx, "k6", "run", "--quiet", "--no-usage-report", "--summary-export", outPath, script)
+	k6.Env = append(os.Environ(),
+		"RELAY_BENCH_KEYS="+keyFile, "RELAY_BENCH_ADDR="+api.URL,
+		"RELAY_BENCH_RATE="+strconv.Itoa(rate), "RELAY_BENCH_DURATION="+strconv.Itoa(duration),
+		"RELAY_BENCH_WARMUP="+strconv.Itoa(warmup), "RELAY_BENCH_PAYLOAD="+strconv.Itoa(size),
+		"NO_PROXY=127.0.0.1,localhost")
+	k6.Stdout = os.Stdout
+	k6.Stderr = os.Stderr
+	cpu, err := os.Create(filepath.Join(dir, "go-cpu.pprof"))
+	requireOK(t, err)
+	requireOK(t, pprof.StartCPUProfile(cpu))
+	loadStarted := time.Now()
+	peak := make(chan [3]int64, 1)
+	sampleCtx, stopSample := context.WithCancel(ctx)
+	go func() {
+		var maxSample [3]int64
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		defer func() { peak <- maxSample }()
+		for {
+			select {
+			case <-sampleCtx.Done():
+				return
+			case <-ticker.C:
+				var connections, queueDepth int64
+				if err := db.QueryRow(sampleCtx, `SELECT
+				  (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()),
+				  (SELECT count(*) FROM deliveries WHERE state IN ('pending','retry_wait','in_flight'))`).Scan(&connections, &queueDepth); err == nil {
+					maxSample[0] = max(maxSample[0], connections)
+					maxSample[1] = max(maxSample[1], queueDepth)
+				}
+				var ms runtime.MemStats
+				runtime.ReadMemStats(&ms)
+				maxSample[2] = max(maxSample[2], int64(ms.HeapAlloc))
+			}
+		}
+	}()
+	runErr := k6.Run()
+	stopSample()
+	sampledPeak := <-peak
+	pprof.StopCPUProfile()
+	requireOK(t, cpu.Close())
+	requireOK(t, runErr)
+	drainStarted := time.Now()
+	deadline := drainStarted.Add(time.Duration(drain) * time.Second)
+	var total, want, succeeded, dead, remaining, attempts int
+	for {
+		requireOK(t, db.QueryRow(ctx, `SELECT (SELECT count(*) FROM events), (SELECT coalesce(sum(initial_delivery_count),0) FROM events),
+			count(*) FILTER(WHERE state='succeeded'), count(*) FILTER(WHERE state='dead'),
+			count(*) FILTER(WHERE state NOT IN ('dead','succeeded','cancelled')), (SELECT count(*) FROM delivery_attempts)
+			FROM deliveries`).Scan(&total, &want, &succeeded, &dead, &remaining, &attempts))
+		if remaining == 0 || time.Now().After(deadline) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("benchmark context ended")
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	mu.Lock()
+	samples := slices.Clone(latencies)
+	mu.Unlock()
+	slices.Sort(samples)
+	var percentiles []float64
+	if len(samples) > 0 {
+		for _, p := range []int{50, 95, 99} {
+			percentiles = append(percentiles, samples[(len(samples)*p-1)/100])
+		}
+	}
+	raw, err := os.ReadFile(outPath)
+	requireOK(t, err)
+	var summary struct{ Metrics map[string]map[string]float64 }
+	requireOK(t, json.Unmarshal(raw, &summary))
+	accepted := int(summary.Metrics["relay_accepted"]["count"])
+	measured := int(summary.Metrics["relay_measured_accepted"]["count"])
+	result := map[string]any{
+		"rate": rate, "seconds": duration, "warmup_seconds": warmup, "profile": profile, "payload_bytes": size, "fanout": fanout,
+		"tenants": len(keys), "k6": strings.TrimSpace(string(version)), "go": runtime.Version(), "host_cpus": runtime.NumCPU(),
+		"accepted": accepted, "accepted_per_second": float64(measured) / float64(duration), "events": total, "expected_deliveries": want, "pg": "18.7",
+		"succeeded": succeeded, "dead": dead, "pending": remaining, "attempts": attempts, "drain_seconds": time.Since(drainStarted).Seconds(),
+		"receiver_e2e_ms_p50_p95_p99": percentiles, "api_pool": 20, "worker_pool": 20, "worker_slots": 16,
+	}
+	if commit, err := exec.Command("git", "rev-parse", "HEAD").Output(); err == nil {
+		result["base_commit"] = strings.TrimSpace(string(commit))
+	}
+	var memory runtime.MemStats
+	runtime.ReadMemStats(&memory)
+	result["go_heap_bytes_after_drain"] = memory.HeapAlloc
+	result["receiver_success_samples"] = len(samples)
+	result["delivery_per_second_including_warmup_and_drain"] = float64(succeeded) / time.Since(loadStarted).Seconds()
+	result["sampled_peak_pg_connections"] = sampledPeak[0]
+	result["sampled_peak_active_deliveries"] = sampledPeak[1]
+	result["sampled_peak_go_heap_bytes"] = sampledPeak[2]
+	result["accepted_latency_ms"] = summary.Metrics["relay_publish_ms"]
+	result["measured_429"] = summary.Metrics["relay_measured_limited"]["count"]
+	result["measured_other_errors"] = summary.Metrics["relay_measured_errors"]["count"]
+	result["dropped_iterations"] = summary.Metrics["dropped_iterations"]["count"]
+	result["fsync"] = fsync
+	result["synchronous_commit"] = synchronous
+	result["full_page_writes"] = fullPages
+	report, err := json.MarshalIndent(result, "", "  ")
+	requireOK(t, err)
+	requireOK(t, os.WriteFile(filepath.Join(dir, "reconciliation.json"), report, 0o600))
+	t.Logf("results: %s", dir)
+	t.Logf("%s", report)
+	if total < accepted || want != total*fanout || succeeded+dead+remaining != want {
+		t.Fatal("database reconciliation failed")
+	}
+	if total == 0 {
+		t.Fatal("benchmark committed no events")
+	}
+}

@@ -1,6 +1,6 @@
 # Implementation progress
 
-Status as of 2026-12-14: M6 verified locally. Private metrics, structured logs, retention and disposable restore rehearsal are implemented. Local Compose remains health-only for the worker.
+Status as of 2026-12-16: M7 local correctness and security gates passed. The measured performance target was missed. Local Compose remains health-only for the worker.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
@@ -11,7 +11,7 @@ Status as of 2026-12-14: M6 verified locally. Private metrics, structured logs, 
 | M4 Secure outbound + signing | PASS | Linux make check, TLS fixtures, PostgreSQL race tests and Compose passed |
 | M5 Retry + replay + quotas | PASS | Linux make check, PostgreSQL 18.7 race and Compose integration passed |
 | M6 Observability + operational hardening | PASS | Linux make check, PostgreSQL race integration and Compose restore rehearsal passed |
-| M7 Verification + release | Pending | M6 |
+| M7 Verification + release | PASS (local gates) | Compose lifecycle, PostgreSQL race, fuzz, build and review passed. Performance target missed and matrix coverage is reported below. |
 
 ## Evidence log (append, do not fabricate)
 
@@ -90,3 +90,11 @@ Status as of 2026-12-14: M6 verified locally. Private metrics, structured logs, 
 - Tagged vet, lint and govulncheck exited 0. PostgreSQL 18.7 native race suite exited 0 (84.393s). Focused `TestRetentionAndQueueMetrics` race rerun with the final fixture exited 0 (7.945s). It verifies dry-run, the bounded batch, event groups with active siblings, foreign data, fresh idempotency, recent attempt/replay history and queue metrics under the limited worker role.
 - Linux `make check` from an isolated export exited 0, including formatting, sqlc drift, vet/lint, unit and race, vulnerability scan, build and module verification. The TLS demo receiver verified signature validation and event deduplication in-process. No vulnerability was reported.
 - Windows `mingw32-make test-integration` exited 0. Compose confirmed private probes and absent public metrics, durable pending state after worker restart, liveness and readiness diverging when PostgreSQL stopped, and clean shutdown. A pg_dump/pg_restore rehearsal used a separate database within disposable PostgreSQL and verified event bytes, queued delivery, migration metadata, grants and a composite tenant foreign key. No remote CI, production deployment, public webhook traffic or production restore. M7 follows on dev.
+
+### 2026-12-16 — M7 Release candidate verification
+
+- Continued on dev from d94e8df. Rechecked the M6 tagged PostgreSQL race suite, exit 0 (61.405s). No runtime feature or migration change. Added a tagged Compose lifecycle fixture, bounded fuzz tests, a local receiver cancellation test, benchmark tooling, CI jobs and release checklists.
+- Linux `make check` on the final code export exited 0. Tagged vet, golangci-lint and govulncheck exited 0 with no lint issues or vulnerabilities reported. Windows PostgreSQL full integration race exited 0 (85.970s). `make test-fuzz` exited 0 for URL policy, Retry-After and HMAC reference. Runtime Go dependency license files were reviewed.
+- `mingw32-make test-integration` on a clean export exited 0. Compose published and delivered synthetic events, observed retry and dead states, replayed successfully, and recovered a claim after a tagged worker process was killed with exit 137. Fixture lease advancement plus recovery took 8 seconds. Compose also restored the disposable backup and recovered readiness after PostgreSQL resumed.
+- An exploratory k6 run was stopped after finding fsync disabled by the test module default. The benchmark now verifies durability settings. The first sustained run offered 1,000/s and accepted 256.24/s at p95 2,434.62 ms. The queue drained all 35,506 committed deliveries. The local CPU and PostgreSQL profile observations are recorded in docs/release/benchmark.md.
+- All six recorded k6 runs exited 0 with durable PostgreSQL settings. The three sustained target runs accepted 251.72–270.53/s at p95 2,210.85–2,434.62 ms. The slow 100/s, fault 250/s and 64 KiB normal 500/s profiles are supplemental short runs. All recorded deliveries finished. Raw summaries are under docs/release/results. The multi-hour Cartesian matrix was not run. No reachable vulnerability was reported by govulncheck. No public traffic, remote CI run or deployment. M7 ends the plan.
