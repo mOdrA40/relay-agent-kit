@@ -76,3 +76,34 @@ execution time and WAL I/O time can add up across concurrent backends.
 See the PostgreSQL 18 references for
 [`pg_stat_statements`](https://www.postgresql.org/docs/18/pgstatstatements.html) and
 [I/O and WAL statistics](https://www.postgresql.org/docs/18/monitoring-stats.html).
+
+## Sizing with a Windows load generator
+
+When only one physical machine is available, `sizing-windows.ps1` runs
+Relay and PostgreSQL on Docker Desktop's 8-vCPU Linux VM and runs k6 on
+Windows. This removes k6 from the Linux VM CPU budget. Both systems still
+share physical CPU, memory and storage. The script uses the local Go tools
+image `relay-m0-tools` by default and a verified Windows k6 binary at
+`.tools/k6.exe`. Override them with `-ToolsImage` and `-K6Exe`.
+
+```powershell
+./bench/sizing-windows.ps1 -Rate 500
+./bench/sizing-windows.ps1 -Rate 750
+1..3 | ForEach-Object { ./bench/sizing-windows.ps1 -Rate 1000 }
+```
+
+The script checks the Linux CPU count and Windows k6 version. Each run
+creates a dedicated Docker network for the API and PostgreSQL, publishes
+the API to Windows loopback, and removes the run's containers and network.
+Synthetic k6 keys are exchanged in the ignored `.tools` directory and
+deleted when the script exits. The script leaves the WSL VM configuration
+to the operator. WSL CPU settings apply to the whole VM and take effect
+after it restarts. [Microsoft WSL configuration reference](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
+
+The reconciliation file records raw queue samples taken every five seconds.
+The measurement window begins when the fixture receives the first
+measurement-phase request. The window summary includes sampled first,
+last and peak active deliveries, sample coverage, and the fitted trend
+in deliveries per second. Interpret the trend with the raw samples and
+check for missing observations. Successful drain verifies committed
+delivery outcomes separately from queue stability under load.

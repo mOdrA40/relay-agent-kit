@@ -28,6 +28,8 @@ import (
 	"github.com/pressly/goose/v3"
 	tc "github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	tcn "github.com/testcontainers/testcontainers-go/network"
+	"github.com/testcontainers/testcontainers-go/wait"
 
 	"relay.local/relay/db/migrations"
 	"relay.local/relay/internal/auth"
@@ -55,10 +57,10 @@ func randomBytes() []byte {
 
 func testDB(t *testing.T, ctx context.Context) (*pgxpool.Pool, string, string, string) {
 	t.Helper()
-	return testBenchDB(t, ctx, false)
+	return testBenchDB(t, ctx, false, "")
 }
 
-func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool) (*pgxpool.Pool, string, string, string) {
+func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetwork string) (*pgxpool.Pool, string, string, string) {
 	t.Helper()
 	const image = "postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35"
 	command := []string{"postgres", "-c", "fsync=on", "-c", "synchronous_commit=on", "-c", "full_page_writes=on"}
@@ -66,15 +68,30 @@ func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool) (*pgxpool.
 		command = append(command, "-c", "shared_preload_libraries=pg_stat_statements",
 			"-c", "track_io_timing=on", "-c", "track_wal_io_timing=on")
 	}
-	pg, err := postgres.Run(ctx, image, postgres.WithDatabase("relay"), postgres.WithPassword(hex.EncodeToString(randomBytes())), postgres.BasicWaitStrategies(),
-		tc.WithCmd(command...),
+	password := hex.EncodeToString(randomBytes())
+	options := []tc.ContainerCustomizer{postgres.WithDatabase("relay"), postgres.WithPassword(password), tc.WithCmd(command...),
 		tc.WithHostConfigModifier(func(c *container.HostConfig) {
 			c.PortBindings = network.PortMap{network.MustParsePort("5432/tcp"): {{HostIP: netip.MustParseAddr("127.0.0.1")}}}
-		}))
+		}),
+	}
+	const dbAlias = "relay-benchmark-db"
+	if dockerNetwork == "" {
+		options = append(options, postgres.BasicWaitStrategies())
+	} else {
+		options = append(options, tcn.WithNetworkName([]string{dbAlias}, dockerNetwork),
+			tc.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2)))
+	}
+	pg, err := postgres.Run(ctx, image, options...)
 	tc.CleanupContainer(t, pg)
 	requireOK(t, err)
-	dsn, err := pg.ConnectionString(ctx, "sslmode=disable")
-	requireOK(t, err)
+	var dsn string
+	if dockerNetwork == "" {
+		dsn, err = pg.ConnectionString(ctx, "sslmode=disable")
+		requireOK(t, err)
+	} else {
+		dsn = (&url.URL{Scheme: "postgres", User: url.UserPassword("postgres", password),
+			Host: dbAlias + ":5432", Path: "/relay", RawQuery: "sslmode=disable"}).String()
+	}
 	pool, err := store.Open(ctx, dsn, 5*time.Second, 4)
 	requireOK(t, err)
 	t.Cleanup(pool.Close)

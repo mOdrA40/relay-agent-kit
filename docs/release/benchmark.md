@@ -234,3 +234,55 @@ and the largest sampled backlog was 63,848 deliveries. The 1,000/s and
 two shared vCPUs under durable writes. A follow-up can run PostgreSQL on
 dedicated durable storage with more CPU and move k6 to a separate host
 to quantify the remaining CPU and WAL limits. [Raw summaries](results/)
+
+## Sizing on 8-vCPU Linux with Windows k6
+
+On 17 December 2026 the Relay API and worker and PostgreSQL 18.7 ran
+under Docker Desktop on an 8-vCPU WSL2 VM with a 4 GiB memory limit.
+Native Windows k6 2.4.0 used the Windows loopback port published to the
+benchmark API. Both systems shared the same Ryzen 7 8845HS laptop
+with 8 physical cores and 16 logical processors. This layout measures the
+effect of giving the Linux service more CPU while moving k6 outside its VM
+budget. The CPU count, driver location and network path differ from the
+2-vCPU Linux baseline.
+
+The fixture used a simulated receiver, one endpoint per event, 1,024-byte
+requests, the existing 20/20 connection pools and 16 worker slots. PostgreSQL
+kept fsync, synchronous commit and full-page writes enabled. Queue stability
+is evaluated during the load window from sampled active delivery depth,
+with post-load reconciliation recorded separately.
+
+The initial connectivity smoke used synthetic data and was discarded after
+an exchange-file line ending caused the fixture to exit. During that smoke
+Docker initially published PostgreSQL on all interfaces. The fixture
+cleaned up the container, and the binding was corrected to loopback before
+the passing smoke and all recorded sizing runs. The API and PostgreSQL
+host port bindings were inspected during the passing smoke and 500/s run.
+
+Each sizing case warmed up for 30 seconds and measured for 120 seconds, with
+up to 300 seconds for drain. The queue column shows the first, last and peak
+active-delivery counts sampled during measurement. Each completed window
+included 24 samples covering 115 seconds.
+
+| Offered/s | Accepted/s | Publish p95 (ms) | Queue first → last (peak) | Trend (delivery/s) | Drops | Committed and delivered |
+|---|---:|---:|---:|---:|---:|---:|
+| 500 | 500.01 | 9.19 | 5 → 6 (6) | +0.003 | 0 | 75,000 |
+| 750 | 750.01 | 16.33 | 183 → 6 (183) | −0.364 | 0 | 112,499 |
+| 1,000 (1) | 1,000.01 | 48.74 | 10 → 38,680 (38,680) | +305.921 | 0 | 150,000 |
+| 1,000 (2) | 996.33 | 382.70 | 22,100 → 77,392 (77,392) | +479.841 | 967 | 149,032 |
+| 1,000 (3) | 957.75 | 688.97 | 11,508 → 67,184 (67,184) | +501.531 | 5,071 | 144,928 |
+
+The 500 and 750 events/s runs met the publish p95 threshold with stable
+queues in their observed two-minute windows. At 1,000 events/s, only the
+first repeat met the publish threshold and the queue grew in all repeats.
+Those queues took 75.90, 143.22 and 126.79 seconds to drain. Across all five
+runs, all 631,459 committed events delivered with zero pending or dead
+deliveries after drain. Drops include warm-up and measurement.
+
+The 8-vCPU setup raised the observed ingestion capacity, while delivery
+could not keep up in the target runs. Average WAL fsync time during the
+three target runs varied from 2.14 to 5.48 ms. These observations support
+measuring worker capacity and WAL contention while holding the load and
+durability settings constant. The repeated p95 variation does not establish
+which factor caused the difference. The original WSL configuration was
+restored byte-for-byte and Docker returned to 2 vCPUs. [Raw summaries](results/)

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -19,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -89,6 +92,11 @@ func TestK6Benchmark(t *testing.T) {
 	apiConnections := int32(benchNumber(t, "RELAY_BENCH_API_POOL", 20, 1, 64))
 	workerConnections := int32(benchNumber(t, "RELAY_BENCH_WORKER_POOL", 20, 1, 64))
 	diagnostics := benchNumber(t, "RELAY_BENCH_DIAGNOSTICS", 0, 0, 1) == 1
+	dockerNetwork := os.Getenv("RELAY_BENCH_DOCKER_NETWORK")
+	listenPort := benchNumber(t, "RELAY_BENCH_CONTAINER_PORT", 0, 1, 65535)
+	if (dockerNetwork == "") != (listenPort == 0) {
+		t.Fatal("benchmark Docker network and container port must be set together")
+	}
 	profile := os.Getenv("RELAY_BENCH_PROFILE")
 	if profile == "" {
 		profile = "normal"
@@ -103,7 +111,7 @@ func TestK6Benchmark(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(warmup+duration+drain+90)*time.Second)
 	defer cancel()
-	db, adminURL, apiURL, workerURL := testBenchDB(t, ctx, diagnostics)
+	db, adminURL, apiURL, workerURL := testBenchDB(t, ctx, diagnostics, dockerNetwork)
 	if diagnostics {
 		_, err = db.Exec(ctx, "CREATE EXTENSION pg_stat_statements")
 		requireOK(t, err)
@@ -125,8 +133,30 @@ func TestK6Benchmark(t *testing.T) {
 	vault, err := webhook.NewVault(base64.StdEncoding.EncodeToString(randomBytes()), "bench-fixture")
 	requireOK(t, err)
 	handler := httpapi.New(store.New(apiPool), vault, 5*time.Second)
-	api := httptest.NewServer(handler)
+	queueClock := time.Now()
+	var measureStarted atomic.Int64
+	observedHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/events" && strings.HasPrefix(r.Header.Get("Idempotency-Key"), "measure-") {
+			if measureStarted.Load() == 0 {
+				measureStarted.CompareAndSwap(0, time.Since(queueClock).Nanoseconds())
+			}
+		}
+		handler.ServeHTTP(w, r)
+	})
+	var api *httptest.Server
+	if listenPort == 0 {
+		api = httptest.NewServer(observedHandler)
+	} else {
+		listener, err := net.Listen("tcp4", ":"+strconv.Itoa(listenPort))
+		requireOK(t, err)
+		api = &httptest.Server{Listener: listener, Config: &http.Server{Handler: observedHandler}}
+		api.Start()
+	}
 	defer api.Close()
+	apiAddress := api.URL
+	if listenPort != 0 {
+		apiAddress = "http://127.0.0.1:" + strconv.Itoa(listenPort)
+	}
 	f := &eventFixture{ctx: ctx, handler: handler}
 	admin := store.New(adminPool)
 	// Per-tenant peak remains below 1,000/minute at the offered rate.
@@ -192,7 +222,7 @@ func TestK6Benchmark(t *testing.T) {
 	requireOK(t, err)
 	k6 := exec.CommandContext(ctx, "k6", "run", "--quiet", "--no-usage-report", "--summary-export", outPath, script)
 	k6.Env = append(os.Environ(),
-		"RELAY_BENCH_KEYS="+keyFile, "RELAY_BENCH_ADDR="+api.URL,
+		"RELAY_BENCH_KEYS="+keyFile, "RELAY_BENCH_ADDR="+apiAddress,
 		"RELAY_BENCH_RATE="+strconv.Itoa(rate), "RELAY_BENCH_DURATION="+strconv.Itoa(duration),
 		"RELAY_BENCH_WARMUP="+strconv.Itoa(warmup), "RELAY_BENCH_PAYLOAD="+strconv.Itoa(size),
 		"NO_PROXY=127.0.0.1,localhost")
@@ -207,6 +237,8 @@ func TestK6Benchmark(t *testing.T) {
 	defer stopSample()
 	pgWaits := make(map[string]int64)
 	var pgSamples, pgSampleErrors int
+	var queueSamples []benchQueueSample
+	var queueSampleErrors int
 	go func() {
 		var maxSample [3]int64
 		ticker := time.NewTicker(5 * time.Second)
@@ -218,11 +250,15 @@ func TestK6Benchmark(t *testing.T) {
 				return
 			case <-ticker.C:
 				var connections, queueDepth int64
+				sampledAt := time.Since(queueClock)
 				if err := db.QueryRow(sampleCtx, `SELECT
 				  (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()),
 				  (SELECT count(*) FROM deliveries WHERE state IN ('pending','retry_wait','in_flight'))`).Scan(&connections, &queueDepth); err == nil {
 					maxSample[0] = max(maxSample[0], connections)
 					maxSample[1] = max(maxSample[1], queueDepth)
+					queueSamples = append(queueSamples, benchQueueSample{ElapsedMS: sampledAt.Milliseconds(), Active: queueDepth})
+				} else if sampleCtx.Err() == nil {
+					queueSampleErrors++
 				}
 				var ms runtime.MemStats
 				runtime.ReadMemStats(&ms)
@@ -312,13 +348,14 @@ func TestK6Benchmark(t *testing.T) {
 	result["delivery_per_second_including_warmup_and_drain"] = float64(succeeded) / time.Since(loadStarted).Seconds()
 	result["sampled_peak_pg_connections"] = sampledPeak[0]
 	result["sampled_peak_active_deliveries"] = sampledPeak[1]
+	result["queue_sampling"] = summarizeBenchQueue(queueSamples, time.Duration(measureStarted.Load()), time.Duration(duration)*time.Second, queueSampleErrors)
 	result["sampled_peak_go_heap_bytes"] = sampledPeak[2]
 	result["accepted_latency_ms"] = summary.Metrics["relay_publish_ms"]
 	result["measured_429"] = summary.Metrics["relay_measured_limited"]["count"]
 	result["measured_other_errors"] = summary.Metrics["relay_measured_errors"]["count"]
 	result["dropped_iterations"] = summary.Metrics["dropped_iterations"]["count"]
 	if diagnostics {
-		result["diagnostics"] = map[string]any{
+		details := map[string]any{
 			"api_pool":                 benchPoolDelta(apiBefore, apiAfter),
 			"worker_pool":              benchPoolDelta(workerBefore, workerAfter),
 			"pg_samples":               pgSamples,
@@ -326,8 +363,11 @@ func TestK6Benchmark(t *testing.T) {
 			"pg_backend_sample_counts": pgWaits,
 			"pg_load":                  benchPGDelta(pgBefore, pgAfter),
 			"pg_load_and_drain":        benchPGDelta(pgBefore, pgDrained),
-			"k6_process_cpu_seconds":   (k6.ProcessState.UserTime() + k6.ProcessState.SystemTime()).Seconds(),
 		}
+		if dockerNetwork == "" {
+			details["k6_process_cpu_seconds"] = (k6.ProcessState.UserTime() + k6.ProcessState.SystemTime()).Seconds()
+		}
+		result["diagnostics"] = details
 	}
 	result["fsync"] = fsync
 	result["synchronous_commit"] = synchronous
