@@ -54,6 +54,11 @@ exit. Wait times sum across concurrent requests. PostgreSQL backend counts
 sum five-second snapshots by role, state and wait event. The `none` category
 means no PostgreSQL wait event was reported at sampling time. These counts
 estimate relative occupancy and cannot measure the duration of individual waits.
+The diagnostic samples also record cumulative WAL bytes, fsyncs, worker pool
+waits, claim execution time, finalization calls and simulated receiver
+successes on the queue sample clock. Differences between adjacent samples
+show activity over that interval. PostgreSQL statistics can lag, and a
+finalization call alone cannot establish durable delivery.
 
 For same-host Linux measurements, run `make bench` with Go, k6 and the
 Docker daemon on the same Linux host. On Docker Desktop the Linux fixture
@@ -94,12 +99,14 @@ image `relay-m0-tools` by default and a verified Windows k6 binary at
 ```
 
 To compare worker concurrency at a fixed load, pass `-WorkerSlots`.
-The sizing runner keeps the API and worker pools at 20 connections.
+The sizing runner uses 20 connections per pool by default. Pass
+`-WorkerPool` to vary only the worker pool.
 
 ```powershell
 foreach ($slots in 16, 24, 32) {
     ./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots $slots
 }
+./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots 32 -WorkerPool 24 -Duration 300 -Drain 600
 ```
 
 The script checks the Linux CPU count and Windows k6 version. Each run

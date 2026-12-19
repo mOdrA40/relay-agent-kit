@@ -345,3 +345,46 @@ p95 in screening. One repeat still showed substantial queue growth.
 The evidence for sustained 1,000 events/s across ingest and delivery
 remains inconsistent. The original WSL configuration was restored
 byte-for-byte and Docker returned to 2 vCPUs. [Raw summaries](results/)
+
+## Five-minute trial with 32 slots and a 24-connection worker pool
+
+On 19 December 2026 the trial started from `a791819` on dev. Relay and
+PostgreSQL 18.7 ran in the same 8-vCPU WSL2 VM with native Windows k6
+2.4.0 on the same laptop. The API pool stayed at 20 connections and
+the worker used 32 slots with a 24-connection pool. The fixture used a
+simulated receiver, one endpoint per 1 KiB request, 30 seconds of warm-up,
+300 seconds at 1,000 offered events/s, and up to 600 seconds for drain.
+PostgreSQL kept fsync, synchronous commit and full-page writes enabled.
+
+The two conditional repeats require the first trial to meet the publish
+p95 threshold of 100 ms with at least 299,999 accepted events, zero
+measurement-phase drops or rejected requests, and a reconciled drain.
+For the queue check, the final-minute mean must be within 100 deliveries
+above the first-minute mean, and the increase within the final minute
+must also be at most 100 deliveries. That tolerance is one tenth of a
+second of offered traffic. The trial needs at least 58 measurement
+samples and 10 samples in each end window. k6 exports the drop counter
+separately for the measured scenario. [k6 tagged metric configuration](https://grafana.com/docs/k6/latest/using-k6/thresholds/#set-thresholds-for-specific-tags)
+
+The benchmark accepted **985.15 events/s** at **290.27 ms publish p95**
+and recorded **4,455** dropped iterations during measurement. There were
+zero measured HTTP errors or quota rejections. The queue grew from 14
+to 31,053 active deliveries. Its first-minute and last-minute means were
+9.5 and 25,733.6. All 325,543 committed events delivered after 20.98
+seconds of drain. The performance target missed and the two conditional
+repeats were skipped.
+
+| Measurement interval | Queue at end | Queue increase | Simulated receiver deliveries/s | Mean claim SQL (ms) | Worker pool acquisitions that waited | Mean WAL fsync (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| 44.16–49.16 s | 7 | −2 | 999.8 | 0.97 | 0.07% | 1.54 |
+| 119.16–124.16 s | 4,953 | +2,619 | 479.8 | 24.10 | 8.12% | 1.86 |
+| 179.16–184.16 s | 12,425 | +1,860 | 589.6 | 5.80 | 18.01% | 3.94 |
+
+WAL generated during load was 2.046 decimal GB, with 152,507 fsyncs
+averaging 1.98 ms. The largest sampled queue increase coincided with
+slower claim SQL. A later growth interval also had higher worker
+connection waits and longer WAL fsyncs. These observations point to
+capturing the claim execution plan as delivery depth increases. The
+readings are cumulative statistics sampled at five-second intervals.
+The preceding 20-connection runs lasted 120 seconds, so a matched trial
+would be needed to isolate the effect of pool size. [Raw summaries](results/)

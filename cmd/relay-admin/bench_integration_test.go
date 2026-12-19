@@ -240,7 +240,9 @@ func TestK6Benchmark(t *testing.T) {
 	pgWaits := make(map[string]int64)
 	var pgSamples, pgSampleErrors int
 	var queueSamples []benchQueueSample
+	var intervalSamples []benchIntervalSample
 	var queueSampleErrors int
+	var intervalSampleErrors int
 	go func() {
 		var maxSample [3]int64
 		ticker := time.NewTicker(5 * time.Second)
@@ -266,6 +268,16 @@ func TestK6Benchmark(t *testing.T) {
 				runtime.ReadMemStats(&ms)
 				maxSample[2] = max(maxSample[2], int64(ms.HeapAlloc))
 				if diagnostics {
+					mu.Lock()
+					receiverSuccesses := len(latencies)
+					mu.Unlock()
+					interval, err := sampleBenchInterval(sampleCtx, db, workerPool, sampledAt)
+					if err == nil {
+						interval.ReceiverSuccesses = receiverSuccesses
+						intervalSamples = append(intervalSamples, interval)
+					} else if sampleCtx.Err() == nil {
+						intervalSampleErrors++
+					}
 					waits, err := sampleBenchPGWaits(sampleCtx, db)
 					if err != nil {
 						if sampleCtx.Err() == nil {
@@ -327,10 +339,17 @@ func TestK6Benchmark(t *testing.T) {
 	}
 	raw, err := os.ReadFile(outPath)
 	requireOK(t, err)
-	var summary struct{ Metrics map[string]map[string]float64 }
+	var summary struct {
+		Metrics map[string]struct {
+			Count int     `json:"count,omitempty"`
+			P50   float64 `json:"p(50),omitempty"`
+			P95   float64 `json:"p(95),omitempty"`
+			P99   float64 `json:"p(99),omitempty"`
+		}
+	}
 	requireOK(t, json.Unmarshal(raw, &summary))
-	accepted := int(summary.Metrics["relay_accepted"]["count"])
-	measured := int(summary.Metrics["relay_measured_accepted"]["count"])
+	accepted := summary.Metrics["relay_accepted"].Count
+	measured := summary.Metrics["relay_measured_accepted"].Count
 	result := map[string]any{
 		"rate": rate, "seconds": duration, "warmup_seconds": warmup, "profile": profile, "payload_bytes": size, "fanout": fanout,
 		"tenants": len(keys), "k6": strings.TrimSpace(string(version)), "go": runtime.Version(), "host_cpus": runtime.NumCPU(),
@@ -353,9 +372,10 @@ func TestK6Benchmark(t *testing.T) {
 	result["queue_sampling"] = summarizeBenchQueue(queueSamples, time.Duration(measureStarted.Load()), time.Duration(duration)*time.Second, queueSampleErrors)
 	result["sampled_peak_go_heap_bytes"] = sampledPeak[2]
 	result["accepted_latency_ms"] = summary.Metrics["relay_publish_ms"]
-	result["measured_429"] = summary.Metrics["relay_measured_limited"]["count"]
-	result["measured_other_errors"] = summary.Metrics["relay_measured_errors"]["count"]
-	result["dropped_iterations"] = summary.Metrics["dropped_iterations"]["count"]
+	result["measured_429"] = summary.Metrics["relay_measured_limited"].Count
+	result["measured_other_errors"] = summary.Metrics["relay_measured_errors"].Count
+	result["dropped_iterations"] = summary.Metrics["dropped_iterations"].Count
+	result["measured_dropped_iterations"] = summary.Metrics["dropped_iterations{scenario:measure}"].Count
 	if diagnostics {
 		details := map[string]any{
 			"api_pool":                 benchPoolDelta(apiBefore, apiAfter),
@@ -365,6 +385,8 @@ func TestK6Benchmark(t *testing.T) {
 			"pg_backend_sample_counts": pgWaits,
 			"pg_load":                  benchPGDelta(pgBefore, pgAfter),
 			"pg_load_and_drain":        benchPGDelta(pgBefore, pgDrained),
+			"interval_samples":         intervalSamples,
+			"interval_sample_errors":   intervalSampleErrors,
 		}
 		if dockerNetwork == "" {
 			details["k6_process_cpu_seconds"] = (k6.ProcessState.UserTime() + k6.ProcessState.SystemTime()).Seconds()

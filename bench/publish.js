@@ -21,6 +21,9 @@ const vus = Math.max(20, Math.ceil(rate / 2));
 export const options = {
   discardResponseBodies: true,
   summaryTrendStats: ['p(50)', 'p(95)', 'p(99)'],
+  // Include the measurement-phase counter in the JSON summary without
+  // treating load-generator drops as a test-process error.
+  thresholds: { 'dropped_iterations{scenario:measure}': ['count>=0'] },
   scenarios: {
     warmup: {executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration: warmup+'s', preAllocatedVUs: vus, gracefulStop: '0s'},
     measure: {executor: 'constant-arrival-rate', rate, timeUnit: '1s', startTime: warmup+'s', duration: duration+'s', preAllocatedVUs: vus, gracefulStop: '6s'},

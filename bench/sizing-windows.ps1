@@ -4,6 +4,7 @@ param(
     [ValidateRange(1, 300)] [int] $Duration = 120,
     [ValidateRange(1, 600)] [int] $Drain = 300,
     [ValidateRange(1, 128)] [int] $WorkerSlots = 16,
+    [ValidateRange(1, 64)] [int] $WorkerPool = 20,
     [string] $K6Exe,
     [string] $ToolsImage = 'relay-m0-tools'
 )
@@ -36,6 +37,7 @@ try {
         '--env', "RELAY_BENCH_RATE=$Rate", '--env', "RELAY_BENCH_WARMUP=$Warmup",
         '--env', "RELAY_BENCH_DURATION=$Duration", '--env', "RELAY_BENCH_DRAIN=$Drain",
         '--env', "RELAY_BENCH_WORKER_SLOTS=$WorkerSlots",
+        '--env', "RELAY_BENCH_WORKER_POOL=$WorkerPool",
         '--env', 'RELAY_BENCH_DIAGNOSTICS=1', '--env', 'RELAY_BENCH_CONTAINER_PORT=39080',
         '--env', "RELAY_BENCH_DOCKER_NETWORK=$name",
         '--volume', '/var/run/docker.sock:/var/run/docker.sock', '--volume', "${root}:/src",
