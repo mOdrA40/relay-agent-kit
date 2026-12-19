@@ -286,3 +286,62 @@ measuring worker capacity and WAL contention while holding the load and
 durability settings constant. The repeated p95 variation does not establish
 which factor caused the difference. The original WSL configuration was
 restored byte-for-byte and Docker returned to 2 vCPUs. [Raw summaries](results/)
+
+## Worker slot sweep at 1,000 events/s
+
+On 19 December 2026 the sweep started from `b182cd2` on dev. Relay and
+PostgreSQL 18.7 used the same 8-vCPU Linux WSL2 VM and native Windows k6
+2.4.0 ran on the same physical laptop. Each case used a fresh PostgreSQL
+fixture, the normal simulated receiver, one endpoint per 1 KiB request,
+and 20 connections each for the API and worker pools. PostgreSQL kept
+fsync, synchronous commit and full-page writes enabled. The three
+screening runs used 16, 24 and 32 worker slots with a 30-second warm-up
+and 120-second measurement at 1,000 offered events/s.
+
+The experiment prioritized configurations that met the accepted rate and
+publish p95 targets without dropped iterations or sustained queue growth.
+The screening rule treated a fitted slope of up to +0.1 delivery/s as
+flat at this sampling resolution.
+If none met those targets, the comparison would rank them by estimated
+delivery rate, computed as accepted events/s minus the positive part of
+the fitted queue slope. This estimate uses sampled queue depth. WAL
+totals cover the load window, including warm-up. The chosen configuration
+would then run three more times.
+
+| Case | Slots | Accepted/s | Publish p95 (ms) | Queue first → last | Queue trend (delivery/s) | WAL (MB) | Mean WAL fsync (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Screen | 16 | 1,000.01 | 21.82 | 13 → 58,776 | +541.30 | 685.88 | 1.67 |
+| Screen | 24 | 1,000.00 | 17.16 | 10 → 39,016 | +285.71 | 713.54 | 1.57 |
+| Screen | 32 | 1,000.01 | 15.98 | 11 → 25 | +0.05 | 794.28 | 1.59 |
+| Repeat 1 | 32 | 1,000.01 | 14.10 | 7 → 20 | +0.104 | 793.79 | 1.57 |
+| Repeat 2 | 32 | 1,000.00 | 16.70 | 9 → 18,236 | +90.00 | 757.36 | 1.61 |
+| Repeat 3 | 32 | 999.53 | 62.11 | 11 → 227 | +1.17 | 798.98 | 3.30 |
+
+The 32-slot screen was the only setting that met the joint screening
+criterion and was selected for three repeats. Worker acquisitions waiting
+for a pool connection rose from 0.008% at 16 slots to 0.917% at 24 and
+2.269% at 32. The additional slots increased the opportunity to use the
+fixed 20-connection pool. WAL generated during load increased from
+685.88 to 794.28 decimal MB as more delivery work completed in that
+window. Finalization SQL calls during load rose from 91,695 to 149,999.
+Mean WAL fsync time stayed within 1.57–1.67 ms in the screens.
+
+All three repeats met the publish p95 threshold. Repeat 1 reached a
+sampled peak of 60 active deliveries and its slope of +0.104 was just
+above the +0.100 screening tolerance. Repeat 2 had 118 active deliveries
+at roughly 90 seconds into measurement and 18,236 at the last sample.
+Its claim SQL averaged 2.01 ms versus 1.03 ms in repeat 1,
+and worker acquisitions that waited rose from 1.96% to 4.56%.
+Repeat 3 reached a sampled peak of 431 active deliveries and recorded
+57 dropped iterations. In that repeat 8.71% of worker acquisitions
+waited for the pool and mean WAL fsync time reached 3.30 ms. These
+load-wide averages can guide follow-up but leave the cause of the
+late queue growth unresolved.
+
+All six runs finished with 899,935 committed events and the same number
+of successful deliveries, with zero pending or dead after drain.
+32 slots was the strongest tested setting and recorded the lowest publish
+p95 in screening. One repeat still showed substantial queue growth.
+The evidence for sustained 1,000 events/s across ingest and delivery
+remains inconsistent. The original WSL configuration was restored
+byte-for-byte and Docker returned to 2 vCPUs. [Raw summaries](results/)

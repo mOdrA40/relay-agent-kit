@@ -91,6 +91,8 @@ func TestK6Benchmark(t *testing.T) {
 	drain := benchNumber(t, "RELAY_BENCH_DRAIN", 120, 1, 600)
 	apiConnections := int32(benchNumber(t, "RELAY_BENCH_API_POOL", 20, 1, 64))
 	workerConnections := int32(benchNumber(t, "RELAY_BENCH_WORKER_POOL", 20, 1, 64))
+	workerConfig := worker.DefaultConfig()
+	workerConfig.Concurrency = benchNumber(t, "RELAY_BENCH_WORKER_SLOTS", workerConfig.Concurrency, 1, 128)
 	diagnostics := benchNumber(t, "RELAY_BENCH_DIAGNOSTICS", 0, 0, 1) == 1
 	dockerNetwork := os.Getenv("RELAY_BENCH_DOCKER_NETWORK")
 	listenPort := benchNumber(t, "RELAY_BENCH_CONTAINER_PORT", 0, 1, 65535)
@@ -212,7 +214,7 @@ func TestK6Benchmark(t *testing.T) {
 		mu.Unlock()
 		return webhook.Response{Status: 204}, nil
 	})
-	process, err := worker.New(store.New(workerPool), fake, worker.DefaultConfig(), logger)
+	process, err := worker.New(store.New(workerPool), fake, workerConfig, logger)
 	requireOK(t, err)
 	work, cancelWork := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -336,7 +338,7 @@ func TestK6Benchmark(t *testing.T) {
 		"accepted": accepted, "accepted_per_second": float64(measured) / float64(duration), "events": total, "expected_deliveries": want, "pg": "18.7",
 		"succeeded": succeeded, "dead": dead, "pending": remaining, "attempts": attempts, "drain_seconds": drainSeconds,
 		"receiver_e2e_ms_p50_p95_p99": percentiles, "api_pool": apiConnections, "worker_pool": workerConnections,
-		"worker_slots": worker.DefaultConfig().Concurrency,
+		"worker_slots": workerConfig.Concurrency,
 	}
 	if commit, err := exec.Command("git", "rev-parse", "HEAD").Output(); err == nil {
 		result["base_commit"] = strings.TrimSpace(string(commit))

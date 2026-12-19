@@ -17,6 +17,7 @@ Tenant shards keep offered traffic within the per-tenant minute quota.
 | RELAY_BENCH_DRAIN | 120 | Maximum seconds to drain before reporting remaining work |
 | RELAY_BENCH_API_POOL | 20 | Maximum API PostgreSQL connections for pool tuning experiments |
 | RELAY_BENCH_WORKER_POOL | 20 | Maximum worker PostgreSQL connections for pool tuning experiments |
+| RELAY_BENCH_WORKER_SLOTS | 16 | Concurrent delivery slots in the benchmark fixture, from 1 to 128 |
 | RELAY_BENCH_DIAGNOSTICS | 0 | Set to 1 for connection pool and PostgreSQL wait diagnostics |
 
 ```sh
@@ -90,6 +91,15 @@ image `relay-m0-tools` by default and a verified Windows k6 binary at
 ./bench/sizing-windows.ps1 -Rate 500
 ./bench/sizing-windows.ps1 -Rate 750
 1..3 | ForEach-Object { ./bench/sizing-windows.ps1 -Rate 1000 }
+```
+
+To compare worker concurrency at a fixed load, pass `-WorkerSlots`.
+The sizing runner keeps the API and worker pools at 20 connections.
+
+```powershell
+foreach ($slots in 16, 24, 32) {
+    ./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots $slots
+}
 ```
 
 The script checks the Linux CPU count and Windows k6 version. Each run
