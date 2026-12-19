@@ -388,3 +388,64 @@ capturing the claim execution plan as delivery depth increases. The
 readings are cumulative statistics sampled at five-second intervals.
 The preceding 20-connection runs lasted 120 seconds, so a matched trial
 would be needed to isolate the effect of pool size. [Raw summaries](results/)
+
+## Live execution plans for ClaimDueDeliveries
+
+On 19 December 2026 the profiling run started from `74f347d` on dev.
+It used the same 8-vCPU Linux WSL2 VM, 32 worker slots, 24 worker pool
+connections, 20 API pool connections, and native Windows k6. The normal
+simulated receiver, one endpoint per 1 KiB event, 30-second warm-up,
+300-second measurement at 1,000 offered events/s, and durable PostgreSQL
+18.7 settings matched the preceding five-minute trial.
+
+The worker role logged actual execution plans with `auto_explain` at a
+1% sample rate. The fixture discarded SQL text and parameters and kept
+the plan nodes, row counts, loops and buffers. Worker heavyweight waits
+were logged at a 20 ms threshold. Independent 100 ms polling sampled
+wait occupancy, with ongoing heavyweight wait age as a lower bound.
+A wait can escape sampling, and lightweight lock occupancy remains
+distinct from elapsed heavyweight lock wait. Per-node timing was disabled
+to reduce instrumentation overhead. [PostgreSQL auto_explain](https://www.postgresql.org/docs/18/auto-explain.html)
+
+The first run accepted 945.66 events/s at p95 644.56 ms and finished
+with 84,632 active deliveries in the last measurement sample. It delivered
+all 313,696 committed events. The retained container log only yielded
+claim plans from 130.67 seconds on the fixture clock, so the run provides
+wait samples and late plans. The second run uses a reserved log budget
+on the disposable PostgreSQL container to preserve the early plans.
+A separate PostgreSQL control held a table lock long enough for the worker
+claim to wait. The collector reported 44.211 ms after releasing the lock.
+
+The second run accepted 1,000 events/s at p95 25.13 ms with zero
+measured drops. During its largest five-second increase, the queue
+grew from 137 to 2,565. Its last measurement sample held 8,165 active
+deliveries. It delivered all 329,997 committed events after 7.80 seconds
+of drain. The fixture retained 596 actual claim plans through drain.
+
+| Measurement window | Plans with returned deliveries | Queue range | Claim duration p50 / p95 (ms) | Due scan rows p50 / p95 | Reservation scan rows p50 / p95 | Root shared hits p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Before buildup, 0–60 s | 127 | 8–37 | 0.89 / 2.06 | 4 / 12 | 4 / 12 | 429 |
+| Around largest increase, 229.60–259.60 s | 21 | 26–3,864 | 4.24 / 37.63 | 18 / 2,594 | 18 / 2,594 | 7,040 |
+| Last minute, 240–300 s | 42 | 2,565–8,165 | 5.34 / 18.95 | 14 / 25 | 14 / 25 | 1,316 |
+
+Scan rows approximate actual scan output plus rows removed by filters or
+recheck, multiplied by executor loops. They omit invisible MVCC tuples.
+The early plans used `deliveries_due` for the delivery scan. In the growth
+window 12 of 21 nonempty plans used `deliveries_active_by_tenant` in both
+selection and reservation. The selection took a hash join and sorted
+candidates ahead of `LockRows` and `LIMIT`. The slowest sample processed
+approximately 3,900 rows at each of the two delivery scan nodes, returned
+15 deliveries, and took 47.88 ms. Nine other plans in that window used
+`deliveries_due` with a nested-loop selection and
+`deliveries_tenant_id_unique` for reservation. This scan amplification
+is a concrete target for a follow-up query experiment. The samples show
+association with queue growth and leave the exact trigger for the plan
+change unresolved. [PostgreSQL EXPLAIN](https://www.postgresql.org/docs/18/sql-explain.html)
+
+The retained run saw zero completed heavyweight lock waits at the
+20 ms threshold and zero heavyweight lock observations across 3,000
+measurement polls. Of 2,642 active-claim observations, 1,190 were
+`LWLock/WALWrite` and 245 were `IO/WalSync`. These are occupancy counts.
+The first run additionally showed one `Lock/extend` observation without
+a measurable wait age. The data show sizeable WAL-related wait
+occupancy alongside the query-plan variation.

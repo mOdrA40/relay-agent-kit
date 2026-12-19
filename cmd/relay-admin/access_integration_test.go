@@ -57,10 +57,11 @@ func randomBytes() []byte {
 
 func testDB(t *testing.T, ctx context.Context) (*pgxpool.Pool, string, string, string) {
 	t.Helper()
-	return testBenchDB(t, ctx, false, "")
+	db, admin, api, worker, _ := testBenchDB(t, ctx, false, "", false)
+	return db, admin, api, worker
 }
 
-func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetwork string) (*pgxpool.Pool, string, string, string) {
+func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetwork string, retainClaimLogs bool) (*pgxpool.Pool, string, string, string, tc.Container) {
 	t.Helper()
 	const image = "postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35"
 	command := []string{"postgres", "-c", "fsync=on", "-c", "synchronous_commit=on", "-c", "full_page_writes=on"}
@@ -72,6 +73,9 @@ func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetw
 	options := []tc.ContainerCustomizer{postgres.WithDatabase("relay"), postgres.WithPassword(password), tc.WithCmd(command...),
 		tc.WithHostConfigModifier(func(c *container.HostConfig) {
 			c.PortBindings = network.PortMap{network.MustParsePort("5432/tcp"): {{HostIP: netip.MustParseAddr("127.0.0.1")}}}
+			if retainClaimLogs {
+				c.LogConfig = container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "100m", "max-file": "3"}}
+			}
 		}),
 	}
 	const dbAlias = "relay-benchmark-db"
@@ -134,7 +138,7 @@ func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetw
 	if strings.Contains(logs.String(), dsn) || !strings.Contains(logs.String(), "applied=1") || !strings.Contains(logs.String(), "applied=0") {
 		t.Fatal("unexpected migration log")
 	}
-	return pool, admin, api, worker
+	return pool, admin, api, worker, pg
 }
 
 func TestTenantAccess(t *testing.T) {

@@ -109,6 +109,21 @@ foreach ($slots in 16, 24, 32) {
 ./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots 32 -WorkerPool 24 -Duration 300 -Drain 600
 ```
 
+Add `-ClaimProfile` to collect plans from actual claim executions at a
+1% sample rate. The fixture enables PostgreSQL `auto_explain` for the
+synthetic worker role and records actual rows, loops and buffers with
+per-node timing disabled. It polls active claims every 100 ms and
+captures completed heavyweight lock waits logged at the 20 ms threshold.
+The sanitized `claim-profile.json` lives next to the reconciliation report
+and uses the same elapsed time origin. Active wait counts estimate
+occupancy, and sub-threshold waits can escape both methods. Profiling
+adds overhead. The disposable PostgreSQL container has a separate bounded
+log retention setting for this mode. [PostgreSQL auto_explain reference](https://www.postgresql.org/docs/18/auto-explain.html)
+
+```powershell
+./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots 32 -WorkerPool 24 -Duration 300 -Drain 600 -ClaimProfile
+```
+
 The script checks the Linux CPU count and Windows k6 version. Each run
 creates a dedicated Docker network for the API and PostgreSQL, publishes
 the API to Windows loopback, and removes the run's containers and network.

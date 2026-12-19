@@ -94,6 +94,10 @@ func TestK6Benchmark(t *testing.T) {
 	workerConfig := worker.DefaultConfig()
 	workerConfig.Concurrency = benchNumber(t, "RELAY_BENCH_WORKER_SLOTS", workerConfig.Concurrency, 1, 128)
 	diagnostics := benchNumber(t, "RELAY_BENCH_DIAGNOSTICS", 0, 0, 1) == 1
+	claimProfile := benchNumber(t, "RELAY_BENCH_CLAIM_PROFILE", 0, 0, 1) == 1
+	if claimProfile && !diagnostics {
+		t.Fatal("claim profiling requires benchmark diagnostics")
+	}
 	dockerNetwork := os.Getenv("RELAY_BENCH_DOCKER_NETWORK")
 	listenPort := benchNumber(t, "RELAY_BENCH_CONTAINER_PORT", 0, 1, 65535)
 	if (dockerNetwork == "") != (listenPort == 0) {
@@ -113,10 +117,13 @@ func TestK6Benchmark(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(warmup+duration+drain+90)*time.Second)
 	defer cancel()
-	db, adminURL, apiURL, workerURL := testBenchDB(t, ctx, diagnostics, dockerNetwork)
+	db, adminURL, apiURL, workerURL, postgresContainer := testBenchDB(t, ctx, diagnostics, dockerNetwork, claimProfile)
 	if diagnostics {
 		_, err = db.Exec(ctx, "CREATE EXTENSION pg_stat_statements")
 		requireOK(t, err)
+	}
+	if claimProfile {
+		requireOK(t, configureBenchClaimProfile(ctx, db))
 	}
 	var fsync, synchronous, fullPages string
 	requireOK(t, db.QueryRow(ctx, "SELECT current_setting('fsync'), current_setting('synchronous_commit'), current_setting('full_page_writes')").Scan(&fsync, &synchronous, &fullPages))
@@ -237,6 +244,11 @@ func TestK6Benchmark(t *testing.T) {
 	peak := make(chan [3]int64, 1)
 	sampleCtx, stopSample := context.WithCancel(ctx)
 	defer stopSample()
+	var claimWaitDone chan benchClaimWaitProfile
+	if claimProfile {
+		claimWaitDone = make(chan benchClaimWaitProfile, 1)
+		go func() { claimWaitDone <- sampleBenchClaimWaits(sampleCtx, db, queueClock) }()
+	}
 	pgWaits := make(map[string]int64)
 	var pgSamples, pgSampleErrors int
 	var queueSamples []benchQueueSample
@@ -295,6 +307,7 @@ func TestK6Benchmark(t *testing.T) {
 	}()
 	apiBefore, workerBefore := apiPool.Stat(), workerPool.Stat()
 	runErr := k6.Run()
+	claimLoadEnd := time.Since(queueClock).Milliseconds()
 	apiAfter, workerAfter := apiPool.Stat(), workerPool.Stat()
 	stopSample()
 	sampledPeak := <-peak
@@ -396,6 +409,17 @@ func TestK6Benchmark(t *testing.T) {
 	result["fsync"] = fsync
 	result["synchronous_commit"] = synchronous
 	result["full_page_writes"] = fullPages
+	if claimProfile {
+		profile, err := readBenchClaimProfile(ctx, postgresContainer, queueClock)
+		requireOK(t, err)
+		artifact, err := json.Marshal(struct {
+			LoadEndMS int64                 `json:"load_end_ms"`
+			Logged    benchClaimProfile     `json:"logged"`
+			Waits     benchClaimWaitProfile `json:"wait_samples"`
+		}{claimLoadEnd, profile, <-claimWaitDone})
+		requireOK(t, err)
+		requireOK(t, os.WriteFile(filepath.Join(dir, "claim-profile.json"), artifact, 0o600))
+	}
 	report, err := json.MarshalIndent(result, "", "  ")
 	requireOK(t, err)
 	requireOK(t, os.WriteFile(filepath.Join(dir, "reconciliation.json"), report, 0o600))

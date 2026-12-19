@@ -1,0 +1,2140 @@
+{
+  "method": "Actual sampled plans. Per-scan rows examined are estimated from actual output and removed rows per loop. Planner does not expose invisible MVCC tuples. Wait bucket boundaries use midpoint.",
+  "base_commit": "74f347d6217bad0cf7043792c5ffd4db11666578",
+  "run_folder": "20261219T153035.765511776-normal",
+  "warmup_s": 30,
+  "duration_s": 300,
+  "plan_sample_rate": 0.01,
+  "profile_lock_log_threshold_ms": 20,
+  "recorded_plans": 596,
+  "largest_growth": {
+    "start_s": 239.605,
+    "end_s": 244.604,
+    "before": 137,
+    "after": 2565,
+    "delta": 2428
+  },
+  "phase_summaries": [
+    {
+      "name": "early",
+      "seconds_from": 0,
+      "seconds_to": 60,
+      "queue_min": 8.0,
+      "queue_max": 37.0,
+      "queue_first": 10,
+      "queue_last": 11,
+      "actual_plan_count": 128,
+      "nonempty_plan_count": 127,
+      "duration_ms": {
+        "p50": 0.894,
+        "p95": 2.061,
+        "max": 9.098
+      },
+      "due_scan_rows": {
+        "p50": 4.0,
+        "p95": 12.0,
+        "max": 179.0
+      },
+      "reserved_scan_rows": {
+        "p50": 4.0,
+        "p95": 12.0,
+        "max": 179.0
+      },
+      "due_scan_rows_per_returned": {
+        "p50": 1.0,
+        "p95": 1.0,
+        "max": 22.375
+      },
+      "reserve_scan_rows_per_returned": {
+        "p50": 1.0,
+        "p95": 1.0,
+        "max": 22.375
+      },
+      "returned_rows": {
+        "p50": 4,
+        "p95": 9,
+        "max": 18
+      },
+      "lockrows_output": {
+        "p50": 4,
+        "p95": 9,
+        "max": 18
+      },
+      "root_shared_hits": {
+        "p50": 183,
+        "p95": 429,
+        "max": 916
+      },
+      "root_shared_reads": {
+        "p50": 0,
+        "p95": 0,
+        "max": 1
+      },
+      "shapes": [
+        {
+          "Name": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_due], ModifyTable > Nested Loop > Index Scan[deliveries_due] > CTE Scan",
+          "Count": 127
+        }
+      ],
+      "lock_waits": {
+        "polls": 600.0,
+        "poll_errors": 0.0,
+        "active_claim_samples": 542.0,
+        "categories": {
+          "LWLock/WALWrite": 283,
+          "LWLock/BufferContent": 6,
+          "IO/WalInitWrite": 1,
+          "Client/ClientRead": 3,
+          "IO/WalSync": 55,
+          "none": 193,
+          "IO/WalWrite": 1
+        },
+        "max_seen_lock_age_ms": null,
+        "completed_heavyweight_count": 0,
+        "completed_heavyweight_wait_ms": null,
+        "completed_heavyweight_sum_ms": null
+      },
+      "examples": [
+        {
+          "elapsed_ms": 41177,
+          "execution_ms": 0.894,
+          "result_rows": 4,
+          "due_examined": 4.0,
+          "reserve_examined": 4.0,
+          "lock_output": 4,
+          "root_shared_hits": 158,
+          "root_shared_reads": 0,
+          "due_shape": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_due]",
+          "reserve_shape": "ModifyTable > Nested Loop > Index Scan[deliveries_due] > CTE Scan",
+          "plan": {
+            "Node Type": "Sort",
+            "Plan Rows": 1,
+            "Actual Rows": 4,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 158,
+            "Plans": [
+              {
+                "Node Type": "Limit",
+                "Subplan Name": "CTE due",
+                "Plan Rows": 1,
+                "Actual Rows": 4,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 20,
+                "Plans": [
+                  {
+                    "Node Type": "LockRows",
+                    "Plan Rows": 1,
+                    "Actual Rows": 4,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 20,
+                    "Plans": [
+                      {
+                        "Node Type": "Sort",
+                        "Plan Rows": 1,
+                        "Actual Rows": 4,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 16,
+                        "Plans": [
+                          {
+                            "Node Type": "Hash Join",
+                            "Plan Rows": 1,
+                            "Actual Rows": 4,
+                            "Actual Loops": 1,
+                            "Shared Hit Blocks": 16,
+                            "Plans": [
+                              {
+                                "Node Type": "Seq Scan",
+                                "Relation Name": "endpoints",
+                                "Plan Rows": 80,
+                                "Actual Rows": 80,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 2
+                              },
+                              {
+                                "Node Type": "Hash",
+                                "Plan Rows": 1,
+                                "Actual Rows": 4,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 14,
+                                "Plans": [
+                                  {
+                                    "Node Type": "Index Scan",
+                                    "Relation Name": "deliveries",
+                                    "Index Name": "deliveries_due",
+                                    "Plan Rows": 1,
+                                    "Actual Rows": 4,
+                                    "Actual Loops": 1,
+                                    "Index Searches": 1,
+                                    "Shared Hit Blocks": 14
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE cancelled",
+                "Plan Rows": 0,
+                "Actual Rows": 0,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 15,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 0,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 15,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 4,
+                        "Actual Loops": 1,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 15
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 4,
+                        "Rows Removed by Filter": 4
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE reserved",
+                "Plan Rows": 1,
+                "Actual Rows": 4,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 114,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 4,
+                    "Actual Loops": 1,
+                    "Rows Removed by Join Filter": 12,
+                    "Shared Hit Blocks": 34,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 4,
+                        "Actual Loops": 1,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 14
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 4,
+                        "Actual Loops": 4,
+                        "Shared Hit Blocks": 20
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "delivery_attempts",
+                "Subplan Name": "CTE started",
+                "Plan Rows": 1,
+                "Actual Rows": 4,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 99,
+                "Plans": [
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "reserved",
+                    "Plan Rows": 1,
+                    "Actual Rows": 4,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 67
+                  }
+                ]
+              },
+              {
+                "Node Type": "Nested Loop",
+                "Plan Rows": 1,
+                "Actual Rows": 4,
+                "Actual Loops": 1,
+                "Rows Removed by Join Filter": 12,
+                "Shared Hit Blocks": 158,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 4,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 59,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "reserved",
+                        "Plan Rows": 1,
+                        "Actual Rows": 4,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 47
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "events",
+                        "Index Name": "events_pk",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 4,
+                        "Index Searches": 4,
+                        "Shared Hit Blocks": 12
+                      }
+                    ]
+                  },
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "started",
+                    "Plan Rows": 1,
+                    "Actual Rows": 4,
+                    "Actual Loops": 4,
+                    "Shared Hit Blocks": 99
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "slowest": [
+        {
+          "elapsed_ms": 66564,
+          "execution_ms": 9.098,
+          "result_rows": 8,
+          "due_examined": 179.0,
+          "reserve_examined": 179.0,
+          "lock_output": 8,
+          "root_shared_hits": 740,
+          "root_shared_reads": 0,
+          "due_shape": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_due]",
+          "reserve_shape": "ModifyTable > Nested Loop > Index Scan[deliveries_due] > CTE Scan",
+          "plan": {
+            "Node Type": "Sort",
+            "Plan Rows": 1,
+            "Actual Rows": 8,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 740,
+            "Plans": [
+              {
+                "Node Type": "Limit",
+                "Subplan Name": "CTE due",
+                "Plan Rows": 1,
+                "Actual Rows": 8,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 228,
+                "Plans": [
+                  {
+                    "Node Type": "LockRows",
+                    "Plan Rows": 1,
+                    "Actual Rows": 8,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 228,
+                    "Plans": [
+                      {
+                        "Node Type": "Sort",
+                        "Plan Rows": 1,
+                        "Actual Rows": 8,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 220,
+                        "Plans": [
+                          {
+                            "Node Type": "Hash Join",
+                            "Plan Rows": 1,
+                            "Actual Rows": 179,
+                            "Actual Loops": 1,
+                            "Shared Hit Blocks": 220,
+                            "Plans": [
+                              {
+                                "Node Type": "Seq Scan",
+                                "Relation Name": "endpoints",
+                                "Plan Rows": 80,
+                                "Actual Rows": 80,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 2
+                              },
+                              {
+                                "Node Type": "Hash",
+                                "Plan Rows": 1,
+                                "Actual Rows": 179,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 218,
+                                "Plans": [
+                                  {
+                                    "Node Type": "Index Scan",
+                                    "Relation Name": "deliveries",
+                                    "Index Name": "deliveries_due",
+                                    "Plan Rows": 1,
+                                    "Actual Rows": 179,
+                                    "Actual Loops": 1,
+                                    "Index Searches": 1,
+                                    "Shared Hit Blocks": 218
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE cancelled",
+                "Plan Rows": 0,
+                "Actual Rows": 0,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 220,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 0,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 220,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 179,
+                        "Actual Loops": 1,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 220
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 179,
+                        "Rows Removed by Filter": 8
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE reserved",
+                "Plan Rows": 1,
+                "Actual Rows": 8,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 626,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 8,
+                    "Actual Loops": 1,
+                    "Rows Removed by Join Filter": 1424,
+                    "Shared Hit Blocks": 446,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 179,
+                        "Actual Loops": 1,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 218
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 8,
+                        "Actual Loops": 179,
+                        "Shared Hit Blocks": 228
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "delivery_attempts",
+                "Subplan Name": "CTE started",
+                "Plan Rows": 1,
+                "Actual Rows": 8,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 433,
+                "Plans": [
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "reserved",
+                    "Plan Rows": 1,
+                    "Actual Rows": 8,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 351
+                  }
+                ]
+              },
+              {
+                "Node Type": "Nested Loop",
+                "Plan Rows": 1,
+                "Actual Rows": 8,
+                "Actual Loops": 1,
+                "Rows Removed by Join Filter": 56,
+                "Shared Hit Blocks": 740,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 8,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 307,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "reserved",
+                        "Plan Rows": 1,
+                        "Actual Rows": 8,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 275
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "events",
+                        "Index Name": "events_pk",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 8,
+                        "Index Searches": 8,
+                        "Shared Hit Blocks": 32
+                      }
+                    ]
+                  },
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "started",
+                    "Plan Rows": 1,
+                    "Actual Rows": 8,
+                    "Actual Loops": 8,
+                    "Shared Hit Blocks": 433
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "growth",
+      "seconds_from": 229.605,
+      "seconds_to": 259.604,
+      "queue_min": 26.0,
+      "queue_max": 3864.0,
+      "queue_first": 26,
+      "queue_last": 3409,
+      "actual_plan_count": 21,
+      "nonempty_plan_count": 21,
+      "duration_ms": {
+        "p50": 4.24,
+        "p95": 37.633,
+        "max": 47.883
+      },
+      "due_scan_rows": {
+        "p50": 18.0,
+        "p95": 2594.0,
+        "max": 3900.0
+      },
+      "reserved_scan_rows": {
+        "p50": 18.0,
+        "p95": 2594.0,
+        "max": 3900.0
+      },
+      "due_scan_rows_per_returned": {
+        "p50": 3.0,
+        "p95": 152.588,
+        "max": 260.0
+      },
+      "reserve_scan_rows_per_returned": {
+        "p50": 3.0,
+        "p95": 152.588,
+        "max": 260.0
+      },
+      "returned_rows": {
+        "p50": 9,
+        "p95": 25,
+        "max": 25
+      },
+      "lockrows_output": {
+        "p50": 9,
+        "p95": 25,
+        "max": 25
+      },
+      "root_shared_hits": {
+        "p50": 558,
+        "p95": 7040,
+        "max": 7402
+      },
+      "root_shared_reads": {
+        "p50": 13,
+        "p95": 51,
+        "max": 52
+      },
+      "shapes": [
+        {
+          "Name": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_active_by_tenant], ModifyTable > Nested Loop > Index Scan[deliveries_active_by_tenant] > CTE Scan",
+          "Count": 12
+        },
+        {
+          "Name": "Limit > LockRows > Nested Loop > Index Scan[deliveries_due] > Index Scan[endpoints_by_tenant], ModifyTable > Nested Loop > CTE Scan > Index Scan[deliveries_tenant_id_unique]",
+          "Count": 9
+        }
+      ],
+      "lock_waits": {
+        "polls": 300.0,
+        "poll_errors": 0.0,
+        "active_claim_samples": 275.0,
+        "categories": {
+          "IO/DataFileWrite": 5,
+          "LWLock/WALWrite": 68,
+          "LWLock/BufferMapping": 1,
+          "LWLock/BufferContent": 11,
+          "IO/DataFileRead": 7,
+          "IO/WalSync": 15,
+          "none": 162,
+          "Client/ClientRead": 4,
+          "IO/WalWrite": 2
+        },
+        "max_seen_lock_age_ms": null,
+        "completed_heavyweight_count": 0,
+        "completed_heavyweight_wait_ms": null,
+        "completed_heavyweight_sum_ms": null
+      },
+      "examples": [
+        {
+          "elapsed_ms": 268638,
+          "execution_ms": 1.774,
+          "result_rows": 9,
+          "due_examined": 39.0,
+          "reserve_examined": 39.0,
+          "lock_output": 9,
+          "root_shared_hits": 481,
+          "root_shared_reads": 5,
+          "due_shape": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_active_by_tenant]",
+          "reserve_shape": "ModifyTable > Nested Loop > Index Scan[deliveries_active_by_tenant] > CTE Scan",
+          "plan": {
+            "Node Type": "Sort",
+            "Plan Rows": 1,
+            "Actual Rows": 9,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 481,
+            "Shared Read Blocks": 5,
+            "Plans": [
+              {
+                "Node Type": "Limit",
+                "Subplan Name": "CTE due",
+                "Plan Rows": 1,
+                "Actual Rows": 9,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 82,
+                "Plans": [
+                  {
+                    "Node Type": "LockRows",
+                    "Plan Rows": 1,
+                    "Actual Rows": 9,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 82,
+                    "Plans": [
+                      {
+                        "Node Type": "Sort",
+                        "Plan Rows": 1,
+                        "Actual Rows": 9,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 73,
+                        "Plans": [
+                          {
+                            "Node Type": "Hash Join",
+                            "Plan Rows": 1,
+                            "Actual Rows": 17,
+                            "Actual Loops": 1,
+                            "Shared Hit Blocks": 73,
+                            "Plans": [
+                              {
+                                "Node Type": "Seq Scan",
+                                "Relation Name": "endpoints",
+                                "Plan Rows": 80,
+                                "Actual Rows": 80,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 2
+                              },
+                              {
+                                "Node Type": "Hash",
+                                "Plan Rows": 1,
+                                "Actual Rows": 17,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 71,
+                                "Plans": [
+                                  {
+                                    "Node Type": "Index Scan",
+                                    "Relation Name": "deliveries",
+                                    "Index Name": "deliveries_active_by_tenant",
+                                    "Plan Rows": 1,
+                                    "Actual Rows": 17,
+                                    "Actual Loops": 1,
+                                    "Rows Removed by Filter": 22,
+                                    "Index Searches": 1,
+                                    "Shared Hit Blocks": 71
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE cancelled",
+                "Plan Rows": 0,
+                "Actual Rows": 0,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 61,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 0,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 61,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_active_by_tenant",
+                        "Plan Rows": 1,
+                        "Actual Rows": 17,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 22,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 61
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 17,
+                        "Rows Removed by Filter": 9
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE reserved",
+                "Plan Rows": 1,
+                "Actual Rows": 9,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 359,
+                "Shared Read Blocks": 1,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 9,
+                    "Actual Loops": 1,
+                    "Rows Removed by Join Filter": 144,
+                    "Shared Hit Blocks": 146,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_active_by_tenant",
+                        "Plan Rows": 1,
+                        "Actual Rows": 17,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 22,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 64
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 9,
+                        "Actual Loops": 17,
+                        "Shared Hit Blocks": 82
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "delivery_attempts",
+                "Subplan Name": "CTE started",
+                "Plan Rows": 1,
+                "Actual Rows": 9,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 332,
+                "Shared Read Blocks": 5,
+                "Plans": [
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "reserved",
+                    "Plan Rows": 1,
+                    "Actual Rows": 9,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 246,
+                    "Shared Read Blocks": 1
+                  }
+                ]
+              },
+              {
+                "Node Type": "Nested Loop",
+                "Plan Rows": 1,
+                "Actual Rows": 9,
+                "Actual Loops": 1,
+                "Rows Removed by Join Filter": 72,
+                "Shared Hit Blocks": 481,
+                "Shared Read Blocks": 5,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 9,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 149,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "reserved",
+                        "Plan Rows": 1,
+                        "Actual Rows": 9,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 113
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "events",
+                        "Index Name": "events_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 9,
+                        "Index Searches": 9,
+                        "Shared Hit Blocks": 36
+                      }
+                    ]
+                  },
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "started",
+                    "Plan Rows": 1,
+                    "Actual Rows": 9,
+                    "Actual Loops": 9,
+                    "Shared Hit Blocks": 332,
+                    "Shared Read Blocks": 5
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "elapsed_ms": 283746,
+          "execution_ms": 5.934,
+          "result_rows": 17,
+          "due_examined": 17.0,
+          "reserve_examined": 17.0,
+          "lock_output": 17,
+          "root_shared_hits": 778,
+          "root_shared_reads": 51,
+          "due_shape": "Limit > LockRows > Nested Loop > Index Scan[deliveries_due] > Index Scan[endpoints_by_tenant]",
+          "reserve_shape": "ModifyTable > Nested Loop > CTE Scan > Index Scan[deliveries_tenant_id_unique]",
+          "plan": {
+            "Node Type": "Sort",
+            "Plan Rows": 1,
+            "Actual Rows": 17,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 778,
+            "Shared Read Blocks": 51,
+            "Plans": [
+              {
+                "Node Type": "Limit",
+                "Subplan Name": "CTE due",
+                "Plan Rows": 2,
+                "Actual Rows": 17,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 120,
+                "Plans": [
+                  {
+                    "Node Type": "LockRows",
+                    "Plan Rows": 24,
+                    "Actual Rows": 17,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 120,
+                    "Plans": [
+                      {
+                        "Node Type": "Nested Loop",
+                        "Plan Rows": 24,
+                        "Actual Rows": 17,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 103,
+                        "Plans": [
+                          {
+                            "Node Type": "Index Scan",
+                            "Relation Name": "deliveries",
+                            "Index Name": "deliveries_due",
+                            "Plan Rows": 24,
+                            "Actual Rows": 17,
+                            "Actual Loops": 1,
+                            "Index Searches": 1,
+                            "Shared Hit Blocks": 69
+                          },
+                          {
+                            "Node Type": "Index Scan",
+                            "Relation Name": "endpoints",
+                            "Index Name": "endpoints_by_tenant",
+                            "Plan Rows": 1,
+                            "Actual Rows": 1,
+                            "Actual Loops": 17,
+                            "Index Searches": 17,
+                            "Shared Hit Blocks": 34
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE cancelled",
+                "Plan Rows": 0,
+                "Actual Rows": 0,
+                "Actual Loops": 1,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 0,
+                    "Actual Loops": 1,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 17
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 0
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE reserved",
+                "Plan Rows": 1,
+                "Actual Rows": 17,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 566,
+                "Shared Read Blocks": 16,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 17,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 183,
+                    "Shared Read Blocks": 5,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 2,
+                        "Actual Rows": 17,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 120
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 17,
+                        "Index Searches": 17,
+                        "Shared Hit Blocks": 63,
+                        "Shared Read Blocks": 5
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "delivery_attempts",
+                "Subplan Name": "CTE started",
+                "Plan Rows": 1,
+                "Actual Rows": 17,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 638,
+                "Shared Read Blocks": 40,
+                "Plans": [
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "reserved",
+                    "Plan Rows": 1,
+                    "Actual Rows": 17,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 485,
+                    "Shared Read Blocks": 14
+                  }
+                ]
+              },
+              {
+                "Node Type": "Nested Loop",
+                "Plan Rows": 1,
+                "Actual Rows": 17,
+                "Actual Loops": 1,
+                "Rows Removed by Join Filter": 272,
+                "Shared Hit Blocks": 778,
+                "Shared Read Blocks": 51,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 17,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 140,
+                    "Shared Read Blocks": 11,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "reserved",
+                        "Plan Rows": 1,
+                        "Actual Rows": 17,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 81,
+                        "Shared Read Blocks": 2
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "events",
+                        "Index Name": "events_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 17,
+                        "Index Searches": 17,
+                        "Shared Hit Blocks": 59,
+                        "Shared Read Blocks": 9
+                      }
+                    ]
+                  },
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "started",
+                    "Plan Rows": 1,
+                    "Actual Rows": 17,
+                    "Actual Loops": 17,
+                    "Shared Hit Blocks": 638,
+                    "Shared Read Blocks": 40
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "slowest": [
+        {
+          "elapsed_ms": 277600,
+          "execution_ms": 47.883,
+          "result_rows": 15,
+          "due_examined": 3900.0,
+          "reserve_examined": 3900.0,
+          "lock_output": 15,
+          "root_shared_hits": 7402,
+          "root_shared_reads": 18,
+          "due_shape": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_active_by_tenant]",
+          "reserve_shape": "ModifyTable > Nested Loop > Index Scan[deliveries_active_by_tenant] > CTE Scan",
+          "plan": {
+            "Node Type": "Sort",
+            "Plan Rows": 1,
+            "Actual Rows": 15,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 7402,
+            "Shared Read Blocks": 18,
+            "Plans": [
+              {
+                "Node Type": "Limit",
+                "Subplan Name": "CTE due",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3440,
+                "Plans": [
+                  {
+                    "Node Type": "LockRows",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3440,
+                    "Plans": [
+                      {
+                        "Node Type": "Sort",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 3422,
+                        "Plans": [
+                          {
+                            "Node Type": "Hash Join",
+                            "Plan Rows": 1,
+                            "Actual Rows": 3894,
+                            "Actual Loops": 1,
+                            "Shared Hit Blocks": 3422,
+                            "Plans": [
+                              {
+                                "Node Type": "Seq Scan",
+                                "Relation Name": "endpoints",
+                                "Plan Rows": 80,
+                                "Actual Rows": 80,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 2
+                              },
+                              {
+                                "Node Type": "Hash",
+                                "Plan Rows": 1,
+                                "Actual Rows": 3894,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 3420,
+                                "Plans": [
+                                  {
+                                    "Node Type": "Index Scan",
+                                    "Relation Name": "deliveries",
+                                    "Index Name": "deliveries_active_by_tenant",
+                                    "Plan Rows": 1,
+                                    "Actual Rows": 3894,
+                                    "Actual Loops": 1,
+                                    "Rows Removed by Filter": 6,
+                                    "Index Searches": 1,
+                                    "Shared Hit Blocks": 3420
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE cancelled",
+                "Plan Rows": 0,
+                "Actual Rows": 0,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3456,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 0,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3456,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_active_by_tenant",
+                        "Plan Rows": 1,
+                        "Actual Rows": 3894,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 6,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 3456
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 3894,
+                        "Rows Removed by Filter": 15
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE reserved",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 7209,
+                "Shared Read Blocks": 1,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Rows Removed by Join Filter": 58395,
+                    "Shared Hit Blocks": 6872,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_active_by_tenant",
+                        "Plan Rows": 1,
+                        "Actual Rows": 3894,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 6,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 3432
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 3894,
+                        "Shared Hit Blocks": 3440
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "delivery_attempts",
+                "Subplan Name": "CTE started",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3781,
+                "Shared Read Blocks": 17,
+                "Plans": [
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "reserved",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3647,
+                    "Shared Read Blocks": 1
+                  }
+                ]
+              },
+              {
+                "Node Type": "Nested Loop",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Rows Removed by Join Filter": 210,
+                "Shared Hit Blocks": 7402,
+                "Shared Read Blocks": 18,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3621,
+                    "Shared Read Blocks": 1,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "reserved",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 3562
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "events",
+                        "Index Name": "events_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 15,
+                        "Index Searches": 15,
+                        "Shared Hit Blocks": 59,
+                        "Shared Read Blocks": 1
+                      }
+                    ]
+                  },
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "started",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 15,
+                    "Shared Hit Blocks": 3781,
+                    "Shared Read Blocks": 17
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "late",
+      "seconds_from": 240,
+      "seconds_to": 300,
+      "queue_min": 2565.0,
+      "queue_max": 8165.0,
+      "queue_first": 2565,
+      "queue_last": 8165,
+      "actual_plan_count": 42,
+      "nonempty_plan_count": 42,
+      "duration_ms": {
+        "p50": 5.339,
+        "p95": 18.954,
+        "max": 47.883
+      },
+      "due_scan_rows": {
+        "p50": 14.0,
+        "p95": 25.0,
+        "max": 3900.0
+      },
+      "reserved_scan_rows": {
+        "p50": 14.0,
+        "p95": 25.0,
+        "max": 3900.0
+      },
+      "due_scan_rows_per_returned": {
+        "p50": 1.0,
+        "p95": 1.0,
+        "max": 260.0
+      },
+      "reserve_scan_rows_per_returned": {
+        "p50": 1.0,
+        "p95": 1.0,
+        "max": 260.0
+      },
+      "returned_rows": {
+        "p50": 14,
+        "p95": 25,
+        "max": 25
+      },
+      "lockrows_output": {
+        "p50": 14,
+        "p95": 25,
+        "max": 25
+      },
+      "root_shared_hits": {
+        "p50": 766,
+        "p95": 1316,
+        "max": 7402
+      },
+      "root_shared_reads": {
+        "p50": 27,
+        "p95": 52,
+        "max": 61
+      },
+      "shapes": [
+        {
+          "Name": "Limit > LockRows > Nested Loop > Index Scan[deliveries_due] > Index Scan[endpoints_by_tenant], ModifyTable > Nested Loop > CTE Scan > Index Scan[deliveries_tenant_id_unique]",
+          "Count": 40
+        },
+        {
+          "Name": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_active_by_tenant], ModifyTable > Nested Loop > Index Scan[deliveries_active_by_tenant] > CTE Scan",
+          "Count": 2
+        }
+      ],
+      "lock_waits": {
+        "polls": 600.0,
+        "poll_errors": 0.0,
+        "active_claim_samples": 507.0,
+        "categories": {
+          "IO/DataFileWrite": 12,
+          "LWLock/WALWrite": 144,
+          "LWLock/BufferMapping": 6,
+          "IO/DataFileExtend": 1,
+          "IO/DataFileRead": 12,
+          "LWLock/BufferContent": 16,
+          "Client/ClientRead": 5,
+          "IPC/ProcarrayGroupUpdate": 1,
+          "IO/WalSync": 32,
+          "none": 275,
+          "IO/WalWrite": 3
+        },
+        "max_seen_lock_age_ms": null,
+        "completed_heavyweight_count": 0,
+        "completed_heavyweight_wait_ms": null,
+        "completed_heavyweight_sum_ms": null
+      },
+      "examples": [
+        {
+          "elapsed_ms": 284510,
+          "execution_ms": 5.339,
+          "result_rows": 11,
+          "due_examined": 11.0,
+          "reserve_examined": 11.0,
+          "lock_output": 11,
+          "root_shared_hits": 570,
+          "root_shared_reads": 24,
+          "due_shape": "Limit > LockRows > Nested Loop > Index Scan[deliveries_due] > Index Scan[endpoints_by_tenant]",
+          "reserve_shape": "ModifyTable > Nested Loop > CTE Scan > Index Scan[deliveries_tenant_id_unique]",
+          "plan": {
+            "Node Type": "Sort",
+            "Plan Rows": 1,
+            "Actual Rows": 11,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 570,
+            "Shared Read Blocks": 24,
+            "Plans": [
+              {
+                "Node Type": "Limit",
+                "Subplan Name": "CTE due",
+                "Plan Rows": 2,
+                "Actual Rows": 11,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 117,
+                "Plans": [
+                  {
+                    "Node Type": "LockRows",
+                    "Plan Rows": 24,
+                    "Actual Rows": 11,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 117,
+                    "Plans": [
+                      {
+                        "Node Type": "Nested Loop",
+                        "Plan Rows": 24,
+                        "Actual Rows": 11,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 106,
+                        "Plans": [
+                          {
+                            "Node Type": "Index Scan",
+                            "Relation Name": "deliveries",
+                            "Index Name": "deliveries_due",
+                            "Plan Rows": 24,
+                            "Actual Rows": 11,
+                            "Actual Loops": 1,
+                            "Index Searches": 1,
+                            "Shared Hit Blocks": 84
+                          },
+                          {
+                            "Node Type": "Index Scan",
+                            "Relation Name": "endpoints",
+                            "Index Name": "endpoints_by_tenant",
+                            "Plan Rows": 1,
+                            "Actual Rows": 1,
+                            "Actual Loops": 11,
+                            "Index Searches": 11,
+                            "Shared Hit Blocks": 22
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE cancelled",
+                "Plan Rows": 0,
+                "Actual Rows": 0,
+                "Actual Loops": 1,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 0,
+                    "Actual Loops": 1,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 11
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 0
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE reserved",
+                "Plan Rows": 1,
+                "Actual Rows": 11,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 423,
+                "Shared Read Blocks": 9,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 11,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 159,
+                    "Shared Read Blocks": 2,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 2,
+                        "Actual Rows": 11,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 117
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 11,
+                        "Index Searches": 11,
+                        "Shared Hit Blocks": 42,
+                        "Shared Read Blocks": 2
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "delivery_attempts",
+                "Subplan Name": "CTE started",
+                "Plan Rows": 1,
+                "Actual Rows": 11,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 425,
+                "Shared Read Blocks": 19,
+                "Plans": [
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "reserved",
+                    "Plan Rows": 1,
+                    "Actual Rows": 11,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 318,
+                    "Shared Read Blocks": 8
+                  }
+                ]
+              },
+              {
+                "Node Type": "Nested Loop",
+                "Plan Rows": 1,
+                "Actual Rows": 11,
+                "Actual Loops": 1,
+                "Rows Removed by Join Filter": 110,
+                "Shared Hit Blocks": 570,
+                "Shared Read Blocks": 24,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 11,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 145,
+                    "Shared Read Blocks": 5,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "reserved",
+                        "Plan Rows": 1,
+                        "Actual Rows": 11,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 105,
+                        "Shared Read Blocks": 1
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "events",
+                        "Index Name": "events_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 11,
+                        "Index Searches": 11,
+                        "Shared Hit Blocks": 40,
+                        "Shared Read Blocks": 4
+                      }
+                    ]
+                  },
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "started",
+                    "Plan Rows": 1,
+                    "Actual Rows": 11,
+                    "Actual Loops": 11,
+                    "Shared Hit Blocks": 425,
+                    "Shared Read Blocks": 19
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "elapsed_ms": 277600,
+          "execution_ms": 47.883,
+          "result_rows": 15,
+          "due_examined": 3900.0,
+          "reserve_examined": 3900.0,
+          "lock_output": 15,
+          "root_shared_hits": 7402,
+          "root_shared_reads": 18,
+          "due_shape": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_active_by_tenant]",
+          "reserve_shape": "ModifyTable > Nested Loop > Index Scan[deliveries_active_by_tenant] > CTE Scan",
+          "plan": {
+            "Node Type": "Sort",
+            "Plan Rows": 1,
+            "Actual Rows": 15,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 7402,
+            "Shared Read Blocks": 18,
+            "Plans": [
+              {
+                "Node Type": "Limit",
+                "Subplan Name": "CTE due",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3440,
+                "Plans": [
+                  {
+                    "Node Type": "LockRows",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3440,
+                    "Plans": [
+                      {
+                        "Node Type": "Sort",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 3422,
+                        "Plans": [
+                          {
+                            "Node Type": "Hash Join",
+                            "Plan Rows": 1,
+                            "Actual Rows": 3894,
+                            "Actual Loops": 1,
+                            "Shared Hit Blocks": 3422,
+                            "Plans": [
+                              {
+                                "Node Type": "Seq Scan",
+                                "Relation Name": "endpoints",
+                                "Plan Rows": 80,
+                                "Actual Rows": 80,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 2
+                              },
+                              {
+                                "Node Type": "Hash",
+                                "Plan Rows": 1,
+                                "Actual Rows": 3894,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 3420,
+                                "Plans": [
+                                  {
+                                    "Node Type": "Index Scan",
+                                    "Relation Name": "deliveries",
+                                    "Index Name": "deliveries_active_by_tenant",
+                                    "Plan Rows": 1,
+                                    "Actual Rows": 3894,
+                                    "Actual Loops": 1,
+                                    "Rows Removed by Filter": 6,
+                                    "Index Searches": 1,
+                                    "Shared Hit Blocks": 3420
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE cancelled",
+                "Plan Rows": 0,
+                "Actual Rows": 0,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3456,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 0,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3456,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_active_by_tenant",
+                        "Plan Rows": 1,
+                        "Actual Rows": 3894,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 6,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 3456
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 3894,
+                        "Rows Removed by Filter": 15
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE reserved",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 7209,
+                "Shared Read Blocks": 1,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Rows Removed by Join Filter": 58395,
+                    "Shared Hit Blocks": 6872,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_active_by_tenant",
+                        "Plan Rows": 1,
+                        "Actual Rows": 3894,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 6,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 3432
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 3894,
+                        "Shared Hit Blocks": 3440
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "delivery_attempts",
+                "Subplan Name": "CTE started",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3781,
+                "Shared Read Blocks": 17,
+                "Plans": [
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "reserved",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3647,
+                    "Shared Read Blocks": 1
+                  }
+                ]
+              },
+              {
+                "Node Type": "Nested Loop",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Rows Removed by Join Filter": 210,
+                "Shared Hit Blocks": 7402,
+                "Shared Read Blocks": 18,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3621,
+                    "Shared Read Blocks": 1,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "reserved",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 3562
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "events",
+                        "Index Name": "events_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 15,
+                        "Index Searches": 15,
+                        "Shared Hit Blocks": 59,
+                        "Shared Read Blocks": 1
+                      }
+                    ]
+                  },
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "started",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 15,
+                    "Shared Hit Blocks": 3781,
+                    "Shared Read Blocks": 17
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "slowest": [
+        {
+          "elapsed_ms": 277600,
+          "execution_ms": 47.883,
+          "result_rows": 15,
+          "due_examined": 3900.0,
+          "reserve_examined": 3900.0,
+          "lock_output": 15,
+          "root_shared_hits": 7402,
+          "root_shared_reads": 18,
+          "due_shape": "Limit > LockRows > Sort > Hash Join > Seq Scan > Hash > Index Scan[deliveries_active_by_tenant]",
+          "reserve_shape": "ModifyTable > Nested Loop > Index Scan[deliveries_active_by_tenant] > CTE Scan",
+          "plan": {
+            "Node Type": "Sort",
+            "Plan Rows": 1,
+            "Actual Rows": 15,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 7402,
+            "Shared Read Blocks": 18,
+            "Plans": [
+              {
+                "Node Type": "Limit",
+                "Subplan Name": "CTE due",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3440,
+                "Plans": [
+                  {
+                    "Node Type": "LockRows",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3440,
+                    "Plans": [
+                      {
+                        "Node Type": "Sort",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 3422,
+                        "Plans": [
+                          {
+                            "Node Type": "Hash Join",
+                            "Plan Rows": 1,
+                            "Actual Rows": 3894,
+                            "Actual Loops": 1,
+                            "Shared Hit Blocks": 3422,
+                            "Plans": [
+                              {
+                                "Node Type": "Seq Scan",
+                                "Relation Name": "endpoints",
+                                "Plan Rows": 80,
+                                "Actual Rows": 80,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 2
+                              },
+                              {
+                                "Node Type": "Hash",
+                                "Plan Rows": 1,
+                                "Actual Rows": 3894,
+                                "Actual Loops": 1,
+                                "Shared Hit Blocks": 3420,
+                                "Plans": [
+                                  {
+                                    "Node Type": "Index Scan",
+                                    "Relation Name": "deliveries",
+                                    "Index Name": "deliveries_active_by_tenant",
+                                    "Plan Rows": 1,
+                                    "Actual Rows": 3894,
+                                    "Actual Loops": 1,
+                                    "Rows Removed by Filter": 6,
+                                    "Index Searches": 1,
+                                    "Shared Hit Blocks": 3420
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE cancelled",
+                "Plan Rows": 0,
+                "Actual Rows": 0,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3456,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 0,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3456,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_active_by_tenant",
+                        "Plan Rows": 1,
+                        "Actual Rows": 3894,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 6,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 3456
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 0,
+                        "Actual Loops": 3894,
+                        "Rows Removed by Filter": 15
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "deliveries",
+                "Subplan Name": "CTE reserved",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 7209,
+                "Shared Read Blocks": 1,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Rows Removed by Join Filter": 58395,
+                    "Shared Hit Blocks": 6872,
+                    "Plans": [
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "deliveries",
+                        "Index Name": "deliveries_active_by_tenant",
+                        "Plan Rows": 1,
+                        "Actual Rows": 3894,
+                        "Actual Loops": 1,
+                        "Rows Removed by Filter": 6,
+                        "Index Searches": 1,
+                        "Shared Hit Blocks": 3432
+                      },
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "due",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 3894,
+                        "Shared Hit Blocks": 3440
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Node Type": "ModifyTable",
+                "Relation Name": "delivery_attempts",
+                "Subplan Name": "CTE started",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Shared Hit Blocks": 3781,
+                "Shared Read Blocks": 17,
+                "Plans": [
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "reserved",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3647,
+                    "Shared Read Blocks": 1
+                  }
+                ]
+              },
+              {
+                "Node Type": "Nested Loop",
+                "Plan Rows": 1,
+                "Actual Rows": 15,
+                "Actual Loops": 1,
+                "Rows Removed by Join Filter": 210,
+                "Shared Hit Blocks": 7402,
+                "Shared Read Blocks": 18,
+                "Plans": [
+                  {
+                    "Node Type": "Nested Loop",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 1,
+                    "Shared Hit Blocks": 3621,
+                    "Shared Read Blocks": 1,
+                    "Plans": [
+                      {
+                        "Node Type": "CTE Scan",
+                        "CTE Name": "reserved",
+                        "Plan Rows": 1,
+                        "Actual Rows": 15,
+                        "Actual Loops": 1,
+                        "Shared Hit Blocks": 3562
+                      },
+                      {
+                        "Node Type": "Index Scan",
+                        "Relation Name": "events",
+                        "Index Name": "events_tenant_id_unique",
+                        "Plan Rows": 1,
+                        "Actual Rows": 1,
+                        "Actual Loops": 15,
+                        "Index Searches": 15,
+                        "Shared Hit Blocks": 59,
+                        "Shared Read Blocks": 1
+                      }
+                    ]
+                  },
+                  {
+                    "Node Type": "CTE Scan",
+                    "CTE Name": "started",
+                    "Plan Rows": 1,
+                    "Actual Rows": 15,
+                    "Actual Loops": 15,
+                    "Shared Hit Blocks": 3781,
+                    "Shared Read Blocks": 17
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "measurement_waits": {
+    "polls": 3000.0,
+    "poll_errors": 0.0,
+    "active_claim_samples": 2642.0,
+    "categories": {
+      "IO/DataFileRead": 18,
+      "IO/WalWrite": 6,
+      "IO/WalSync": 245,
+      "IO/DataFileWrite": 14,
+      "LWLock/WALInsert": 1,
+      "IO/WalInitWrite": 1,
+      "LWLock/BufferMapping": 6,
+      "LWLock/WALWrite": 1190,
+      "IPC/ProcarrayGroupUpdate": 1,
+      "none": 1097,
+      "Client/ClientRead": 17,
+      "IO/DataFileExtend": 4,
+      "LWLock/BufferContent": 38,
+      "Timeout/SpinDelay": 4
+    },
+    "max_seen_lock_age_ms": null,
+    "completed_heavyweight_count": 0,
+    "completed_heavyweight_wait_ms": null,
+    "completed_heavyweight_sum_ms": null
+  }
+}
