@@ -449,3 +449,64 @@ measurement polls. Of 2,642 active-claim observations, 1,190 were
 The first run additionally showed one `Lock/extend` observation without
 a measurable wait age. The data show sizeable WAL-related wait
 occupancy alongside the query-plan variation.
+
+## Claim selection A/B on 20 December 2026
+
+A used the SQL at `ccea3cb`. B moved ordered selection, row locking with
+`SKIP LOCKED` and the capacity limit into a subquery before the endpoint
+join. The composite endpoint foreign key ensures one match. Disabled
+endpoints still consume a candidate slot and are cancelled. PostgreSQL
+remained free to select the index. To reproduce B in a separate clean
+checkout, run `git apply bench/claim-before-join.patch` and `make generate`.
+Run each variant with the following command from its own checkout.
+
+```powershell
+./bench/sizing-windows.ps1 -Rate 1000 -Duration 300 -WorkerSlots 32 -WorkerPool 24 -ClaimProfile
+```
+
+The six runs used two source exports and ran in the order below with a fresh durable
+PostgreSQL 18.7 fixture per run. Relay and PostgreSQL shared Linux WSL2
+(8 vCPUs, 4 GiB), with Windows k6 on the same laptop. The API pool had
+20 connections. Each measurement followed a 30 s warm-up with the same
+1 KiB payload, one simulated destination, and 1% plan sampling as above.
+The UTC prefixes identify the [result files](results/) for each run.
+Depth is the first and last of 60 five-second active delivery samples.
+The last was also the peak in every run. Queue age was not sampled.
+
+| Run (UTC) | Accepted/s | Publish p95 ms | Measured drops | Depth | Fitted growth/s | Drain s | WAL B/event | Mean WAL fsync ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A1 023555 | 1000.003 | 73.85 | 0 | 12 → 59,786 | 231.86 | 53.58 | 6,531 | 1.956 |
+| B1 024247 | 998.703 | 106.12 | 390 | 17 → 27,287 | 84.95 | 20.60 | 7,284 | 1.904 |
+| A2 024906 | 980.290 | 531.80 | 5,914 | 15 → 46,897 | 165.39 | 59.33 | 6,503 | 2.753 |
+| B2 025609 | 887.427 | 873.98 | 33,773 | 9 → 39,375 | 135.08 | 51.81 | 6,805 | 5.059 |
+| A3 030304 | 997.500 | 360.71 | 751 | 1,260 → 29,435 | 96.94 | 22.21 | 6,569 | 1.958 |
+| B3 030925 | 985.807 | 476.29 | 4,258 | 19 → 28,473 | 87.69 | 19.90 | 6,558 | 1.883 |
+
+Publish p95 covers accepted measurement requests. k6 recorded zero
+measurement 429s and other response errors. WAL bytes per committed
+event and fsync milliseconds per sync use the complete load and drain
+counters including warm-up. All 1,933,976 committed events delivered.
+
+| Run | Nonempty samples | Selection used deliveries_due | Ordered index scan without sort | Claim p95 ms | Estimated selection rows p95 |
+|---|---:|---:|---:|---:|---:|
+| A1 | 293 | 253 | 112 | 11.04 | 61 |
+| B1 | 324 | 267 | 267 | 10.25 | 213 |
+| A2 | 356 | 97 | 57 | 6.41 | 327 |
+| B2 | 205 | 205 | 205 | 7.74 | 23 |
+| A3 | 310 | 310 | 167 | 12.62 | 2,579 |
+| B3 | 400 | 145 | 145 | 8.27 | 20 |
+
+The measurement phase in each claim analysis counts sampled plans
+returning deliveries using the scan estimate described above. An index
+scan feeding a hash join can still require sorting. B2 avoided that sort
+in every observed selection and also had the slowest fsync and publish
+times. B3 used the active index and a sort in 255 samples. Plan choice,
+WAL waits and workload varied together, leaving their causal shares open.
+
+Keep A as the default. B accepted fewer events and had higher publish p95
+in all three pairs, so the smaller final queues alone cannot establish a
+worker speedup. Both variants accumulated work in every run. Neither
+qualified for the conditional 30-minute test requiring three stable runs
+at 1,000/s, publish p95 below 100 ms, zero measured drops and full drain
+reconciliation. Next, compare WAL sync latency and worker completion
+rate in matched intervals at equal accepted load.

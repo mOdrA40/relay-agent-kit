@@ -1,0 +1,31 @@
+diff --git a/db/queries/queue.sql b/db/queries/queue.sql
+index 048df04..4433b9a 100644
+--- a/db/queries/queue.sql
++++ b/db/queries/queue.sql
+@@ -1,15 +1,18 @@
+ -- name: ClaimDueDeliveries :many
+ WITH due AS MATERIALIZED (
+     SELECT d.tenant_id, d.id, d.next_attempt_at, e.enabled
+-    FROM deliveries d
++    FROM (
++        SELECT candidate.tenant_id, candidate.id, candidate.next_attempt_at, candidate.endpoint_id
++        FROM deliveries candidate
++        WHERE candidate.state IN ('pending', 'retry_wait')
++          AND candidate.next_attempt_at <= statement_timestamp()
++          AND candidate.expires_at > statement_timestamp()
++          AND candidate.attempt_count < candidate.max_attempts
++        ORDER BY candidate.next_attempt_at, candidate.id
++        LIMIT sqlc.arg(batch_size)::integer
++        FOR UPDATE OF candidate SKIP LOCKED
++    ) d
+     JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
+-    WHERE d.state IN ('pending', 'retry_wait')
+-      AND d.next_attempt_at <= statement_timestamp()
+-      AND d.expires_at > statement_timestamp()
+-      AND d.attempt_count < d.max_attempts
+-    ORDER BY d.next_attempt_at, d.id
+-    LIMIT sqlc.arg(batch_size)::integer
+-    FOR UPDATE OF d SKIP LOCKED
+ ), cancelled AS (
+     UPDATE deliveries d
+     SET state = 'cancelled', next_attempt_at = NULL,
