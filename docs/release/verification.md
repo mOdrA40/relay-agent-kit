@@ -17,7 +17,7 @@ binary to simulate receiver outcomes and run the queue across an OS crash.
 | T17–T18 | `TestPublishWaitsForDisable`, `TestWorkerSweepsExpiryAndDisabled`, `TestSharedAdmissionLimits`. |
 | T19 | `TestWorkerDrainsCommittedAttempt`, Compose healthy/start/stop, readiness loss and reconnect after database pause, SIGKILL recovery with DB-clock lease advancement on the disposable row. |
 | T20 | `TestRetentionAndQueueMetrics`, including tenant isolation, dry-run, active and partially terminal history, recent attempts and idempotency. |
-| T21 | Compose fresh migrations, prior-version upgrade fixture, repeat migration and pg_dump/pg_restore into a separate disposable database. |
+| T21 | PostgreSQL integration fixture in `access_integration_test.go` upgrades earlier schema versions. Compose tests fresh and repeat migration and pg_dump/pg_restore into a separate disposable database. |
 | T22 | `TestAPITelemetryUsesTemplatesAndCountsNewEvents`, `TestDispatchRedactsErrorsAndLeavesUnavailableClaims` and telemetry registry tests. Traces are not configured. |
 
 `make test-fuzz` checks the destination parser, bounded Retry-After parser and the
@@ -37,6 +37,30 @@ the runtime module graph and pinned tools. Distribution-specific notices for
 OS packages and the organization's licensing of Relay source remain separate.
 
 ## Operator boundaries
+
+### M7.1 local review, 21 December 2026
+
+Reviewed the CI, pinned dependencies and Compose settings (M0), tenant
+queries and commit boundaries (M1–M2), claims, fencing, signing, HTTP
+controls and replay (M3–M5), retention, recovery and observability (M6)
+against T01–T22 and release evidence (M7). No runtime dependency or
+schema changes were introduced since the prior license review.
+
+One high-impact configuration defect could prevent all sends. A lease
+of 16.0005 s passed validation with the default deadlines, then the store
+truncated it to 16,000 ms. The database requires strictly more than
+16,000 ms left before dispatch. Validation now uses the same millisecond
+rounding as the store. `TestLeaseMillisecondHeadroom` covers both rounding
+directions and valid configurations. No other critical or high issue
+was identified in the reviewed scope.
+
+The old benchmark skipped signing. The [signed matrix](benchmark.md#m71-signed-matrix)
+uses the production snapshot, vault and HMAC with an integration-only
+receiver. `TestBenchSignedReceiver` checks valid delivery and rejects
+invalid key length, event ID and URL. T12–T15 remain the independent
+checks for signature correctness and network behavior.
+
+### Deployment prerequisites
 
 Local Compose keeps the worker health-only and tests a separate executable.
 Before enabling dispatch, apply the production firewall, protected DB login,

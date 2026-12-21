@@ -34,7 +34,10 @@ a minimum of 20 VUs. Measurement allows up to twice that number.
 Drops can occur when in-flight requests
 occupy all VUs. The throughput metric counts measurement-phase 202s. The API
 handler is real, the listener belongs to the test fixture, and the receiver
-transport is simulated. Receiver latency ends at simulated receipt, before
+network is simulated. Starting with M7.1, every simulated send uses
+the worker's fenced signing snapshot, vault decryption, URL validation
+and production HMAC function. No DNS, TLS or HTTP round trip is included.
+Earlier reports without `signed_attempts` skipped signing. Receiver latency ends at simulated receipt, before
 finalization. Delivery throughput includes warm-up and drain.
 
 Use `sh bench/matrix.sh` for the full matrix with three runs per combination.
@@ -45,7 +48,12 @@ The full matrix takes several hours. To select a subset, set
 Each run writes k6.json, reconciliation.json and a Go CPU profile under
 .tools/m7-bench. DB connections and queue depth are sampled every five seconds.
 Counters are reconciled with durable PostgreSQL rows after drain. Outstanding
-work is reported separately. CPU profiles cover the Go fixture process and omit
+work is reported separately. At the drain deadline the worker stops claiming
+and finishes in-flight work before reconciliation. `retry_attempts` counts
+reserved attempts after the first. `duplicate_receipts` counts successful
+receipts beyond the first per delivery ID, so fan-out does not count as
+duplication. `signed_attempts` includes simulated 503s.
+CPU profiles cover the Go fixture process and omit
 k6 and PostgreSQL. Report host and Docker resources, load-generator drops and
 concurrent workload when using these results as release evidence.
 

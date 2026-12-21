@@ -87,7 +87,9 @@ func ValidateConfig(cfg Config) error {
 		cfg.DBTimeout <= 0 || cfg.DBTimeout > time.Minute ||
 		cfg.SendTimeout <= 0 || cfg.SendTimeout > time.Minute ||
 		cfg.DrainTimeout <= 0 || cfg.DrainTimeout > time.Minute ||
-		cfg.Lease <= cfg.SendTimeout+cfg.DBTimeout+leaseMargin {
+		// Claim truncates the lease to milliseconds. Dispatch and signing
+		// round the required remaining time up and require strict headroom.
+		cfg.Lease.Milliseconds() <= (cfg.SendTimeout+cfg.DBTimeout+leaseMargin+time.Millisecond-1).Milliseconds() {
 		return errors.New("invalid worker configuration")
 	}
 	return nil

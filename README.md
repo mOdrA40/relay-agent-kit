@@ -86,6 +86,17 @@ Untuk menjalankan `make generate` atau `make check` langsung di host, gunakan ve
 
 ## Release candidate
 
+M7.1 mencakup [144 pengujian dengan signing aktif](docs/release/benchmark.md#m71-signed-matrix).
+Tiga uji dua menit mencapai 1.000 event/detik untuk satu endpoint normal
+dan payload 1 KiB dengan p95 publish 16,55–38,42 ms. Pada 51 uji,
+antrean masih tersisa setelah 120 detik, termasuk seluruh uji normal
+dengan lima endpoint di 1.000 event/detik. Uji lama 30 menit melewati
+proses signing. Receiver disimulasikan pada seluruh benchmark.
+
+Compose lokal menjalankan worker hanya untuk pemeriksaan kesehatan.
+Sebelum mengaktifkan `relay-worker dispatch`, verifikasi kebijakan jaringan,
+rahasia, pemulihan database, dan kapasitas HTTPS di lingkungan tujuan.
+
 - Jalankan `make check`, `make test-fuzz`, dan `make test-integration`. Jalankan juga suite integrasi PostgreSQL dengan race detector. Detail cakupan ada di [verifikasi rilis](docs/release/verification.md).
 - Reproduksi beban sintetis dengan `make bench` dan k6 versi yang dipatok. Lihat [hasil benchmark](docs/release/benchmark.md) dan [panduan benchmark](bench/README.md).
 - Sebelum aktivasi, siapkan firewall egress, TLS, pemisahan role DB, backup terenkripsi, dan uji restore sesuai [runbook](docs/runbooks/OPERATIONS.md).

@@ -1,0 +1,1255 @@
+{
+  "accepted": 37115,
+  "accepted_latency_ms": {
+    "p(50)": 18.999414,
+    "p(95)": 29.434483,
+    "p(99)": 51.599819
+  },
+  "accepted_per_second": 250.00833333333333,
+  "api_pool": 64,
+  "attempts": 37116,
+  "dead": 0,
+  "delivery_per_second_including_warmup_and_drain": 223.45172730033363,
+  "diagnostics": {
+    "api_pool": {
+      "acquire_ms_total": 435099.363645,
+      "acquires": 74233,
+      "canceled_acquires": 1,
+      "empty_pool_acquires": 754,
+      "empty_pool_wait_ms_total": 435045.267928
+    },
+    "interval_sample_errors": 0,
+    "interval_samples": [
+      {
+        "linux_host": {
+          "mem_available_kib": 4679512,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33047,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 5486,
+        "wal_bytes": 12295102,
+        "wal_writes": 905,
+        "wal_write_ms": 9.126,
+        "wal_fsyncs": 145,
+        "wal_fsync_ms": 1613.9050000000002,
+        "worker_acquires": 2042,
+        "worker_wait_acquires": 22,
+        "worker_wait_ms": 262.223494,
+        "claim_calls": 828,
+        "claim_exec_ms": 123.68392999999996,
+        "finish_calls": 68,
+        "receiver_successes": 461
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4440152,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33047,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 10486,
+        "wal_bytes": 15602999,
+        "wal_writes": 1122,
+        "wal_write_ms": 22.874,
+        "wal_fsyncs": 362,
+        "wal_fsync_ms": 6708.973,
+        "worker_acquires": 3421,
+        "worker_wait_acquires": 504,
+        "worker_wait_ms": 1108.415508,
+        "claim_calls": 890,
+        "claim_exec_ms": 252.14121000000003,
+        "finish_calls": 124,
+        "receiver_successes": 1070
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4432992,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33047,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 15486,
+        "wal_bytes": 21539620,
+        "wal_writes": 2257,
+        "wal_write_ms": 63.906000000000006,
+        "wal_fsyncs": 1497,
+        "wal_fsync_ms": 9750.487000000001,
+        "worker_acquires": 6334,
+        "worker_wait_acquires": 950,
+        "worker_wait_ms": 1407.6500250000001,
+        "claim_calls": 1159,
+        "claim_exec_ms": 487.87146800000056,
+        "finish_calls": 357,
+        "receiver_successes": 2290
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4432868,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33048,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 20486,
+        "wal_bytes": 28420431,
+        "wal_writes": 3549,
+        "wal_write_ms": 115.68700000000001,
+        "wal_fsyncs": 2789,
+        "wal_fsync_ms": 13412.682,
+        "worker_acquires": 9604,
+        "worker_wait_acquires": 990,
+        "worker_wait_ms": 1417.005401,
+        "claim_calls": 1579,
+        "claim_exec_ms": 813.8105620000011,
+        "finish_calls": 726,
+        "receiver_successes": 3513
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4419644,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33048,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 25486,
+        "wal_bytes": 34373971,
+        "wal_writes": 4784,
+        "wal_write_ms": 160.51299999999998,
+        "wal_fsyncs": 4024,
+        "wal_fsync_ms": 16770.708,
+        "worker_acquires": 12821,
+        "worker_wait_acquires": 1152,
+        "worker_wait_ms": 1656.513742,
+        "claim_calls": 2028,
+        "claim_exec_ms": 1143.018101000001,
+        "finish_calls": 1119,
+        "receiver_successes": 4697
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4423956,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33048,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 30486,
+        "wal_bytes": 40243475,
+        "wal_writes": 5750,
+        "wal_write_ms": 197.545,
+        "wal_fsyncs": 4990,
+        "wal_fsync_ms": 19854.199,
+        "worker_acquires": 15349,
+        "worker_wait_acquires": 1822,
+        "worker_wait_ms": 2379.509805,
+        "claim_calls": 2202,
+        "claim_exec_ms": 1343.0543450000016,
+        "finish_calls": 1260,
+        "receiver_successes": 5802
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4427384,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 35487,
+        "wal_bytes": 45867303,
+        "wal_writes": 6614,
+        "wal_write_ms": 230.384,
+        "wal_fsyncs": 5854,
+        "wal_fsync_ms": 22917.948,
+        "worker_acquires": 18055,
+        "worker_wait_acquires": 2375,
+        "worker_wait_ms": 2779.7989620000003,
+        "claim_calls": 2373,
+        "claim_exec_ms": 1536.0762150000016,
+        "finish_calls": 1396,
+        "receiver_successes": 6997
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4428632,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 40486,
+        "wal_bytes": 51691496,
+        "wal_writes": 7789,
+        "wal_write_ms": 267.187,
+        "wal_fsyncs": 7029,
+        "wal_fsync_ms": 26116.397,
+        "worker_acquires": 21192,
+        "worker_wait_acquires": 2488,
+        "worker_wait_ms": 2809.206807,
+        "claim_calls": 2741,
+        "claim_exec_ms": 1788.6934840000006,
+        "finish_calls": 1698,
+        "receiver_successes": 8230
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4427016,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 45486,
+        "wal_bytes": 58620273,
+        "wal_writes": 9258,
+        "wal_write_ms": 321.193,
+        "wal_fsyncs": 8498,
+        "wal_fsync_ms": 30123.612000000005,
+        "worker_acquires": 24570,
+        "worker_wait_acquires": 2541,
+        "worker_wait_ms": 2816.0245409999998,
+        "claim_calls": 3246,
+        "claim_exec_ms": 2111.2264729999993,
+        "finish_calls": 2134,
+        "receiver_successes": 9445
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4417828,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 50486,
+        "wal_bytes": 64569620,
+        "wal_writes": 10445,
+        "wal_write_ms": 373.00100000000003,
+        "wal_fsyncs": 9685,
+        "wal_fsync_ms": 33399.134999999995,
+        "worker_acquires": 28056,
+        "worker_wait_acquires": 2541,
+        "worker_wait_ms": 2816.0245409999998,
+        "claim_calls": 3794,
+        "claim_exec_ms": 2481.7835699999964,
+        "finish_calls": 2605,
+        "receiver_successes": 10677
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4419356,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 55486,
+        "wal_bytes": 70617857,
+        "wal_writes": 11739,
+        "wal_write_ms": 418.121,
+        "wal_fsyncs": 10979,
+        "wal_fsync_ms": 36869.249,
+        "worker_acquires": 31590,
+        "worker_wait_acquires": 2541,
+        "worker_wait_ms": 2816.0245409999998,
+        "claim_calls": 4412,
+        "claim_exec_ms": 2833.586599999994,
+        "finish_calls": 3116,
+        "receiver_successes": 11878
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4416056,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 60486,
+        "wal_bytes": 76638453,
+        "wal_writes": 13050,
+        "wal_write_ms": 464.46700000000004,
+        "wal_fsyncs": 12290,
+        "wal_fsync_ms": 40267.677,
+        "worker_acquires": 35287,
+        "worker_wait_acquires": 2541,
+        "worker_wait_ms": 2816.0245409999998,
+        "claim_calls": 5082,
+        "claim_exec_ms": 3212.124101999994,
+        "finish_calls": 3662,
+        "receiver_successes": 13122
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4410532,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 65486,
+        "wal_bytes": 82205793,
+        "wal_writes": 14278,
+        "wal_write_ms": 506.13100000000003,
+        "wal_fsyncs": 13518,
+        "wal_fsync_ms": 43474.307,
+        "worker_acquires": 38862,
+        "worker_wait_acquires": 2541,
+        "worker_wait_ms": 2816.0245409999998,
+        "claim_calls": 5722,
+        "claim_exec_ms": 3595.034699999997,
+        "finish_calls": 4178,
+        "receiver_successes": 14325
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4400472,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 70486,
+        "wal_bytes": 88620675,
+        "wal_writes": 15406,
+        "wal_write_ms": 556.0870000000001,
+        "wal_fsyncs": 14646,
+        "wal_fsync_ms": 47605.129,
+        "worker_acquires": 41996,
+        "worker_wait_acquires": 2541,
+        "worker_wait_ms": 2816.0245409999998,
+        "claim_calls": 6155,
+        "claim_exec_ms": 3921.938418999997,
+        "finish_calls": 4536,
+        "receiver_successes": 15525
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4398616,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 75486,
+        "wal_bytes": 94291070,
+        "wal_writes": 15814,
+        "wal_write_ms": 595.667,
+        "wal_fsyncs": 15054,
+        "wal_fsync_ms": 51893.878000000004,
+        "worker_acquires": 44549,
+        "worker_wait_acquires": 2947,
+        "worker_wait_ms": 3061.8254739999998,
+        "claim_calls": 6334,
+        "claim_exec_ms": 4153.201029000001,
+        "finish_calls": 4709,
+        "receiver_successes": 16592
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4398040,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 80486,
+        "wal_bytes": 100451787,
+        "wal_writes": 16235,
+        "wal_write_ms": 631.9440000000001,
+        "wal_fsyncs": 15475,
+        "wal_fsync_ms": 56608.449,
+        "worker_acquires": 47228,
+        "worker_wait_acquires": 3718,
+        "worker_wait_ms": 3501.868975,
+        "claim_calls": 6530,
+        "claim_exec_ms": 4402.352780000002,
+        "finish_calls": 4899,
+        "receiver_successes": 17741
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4396216,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 85486,
+        "wal_bytes": 106352800,
+        "wal_writes": 16651,
+        "wal_write_ms": 667.952,
+        "wal_fsyncs": 15891,
+        "wal_fsync_ms": 61233.8,
+        "worker_acquires": 49789,
+        "worker_wait_acquires": 3805,
+        "worker_wait_ms": 3528.450855,
+        "claim_calls": 6728,
+        "claim_exec_ms": 4646.750714000004,
+        "finish_calls": 5093,
+        "receiver_successes": 18842
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4372288,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 90486,
+        "wal_bytes": 113095351,
+        "wal_writes": 17055,
+        "wal_write_ms": 707.6940000000001,
+        "wal_fsyncs": 16295,
+        "wal_fsync_ms": 65507.996,
+        "worker_acquires": 52471,
+        "worker_wait_acquires": 3805,
+        "worker_wait_ms": 3528.450855,
+        "claim_calls": 6941,
+        "claim_exec_ms": 4921.097231000001,
+        "finish_calls": 5301,
+        "receiver_successes": 19964
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4382600,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 95486,
+        "wal_bytes": 118556022,
+        "wal_writes": 17444,
+        "wal_write_ms": 740.427,
+        "wal_fsyncs": 16684,
+        "wal_fsync_ms": 69740.157,
+        "worker_acquires": 55132,
+        "worker_wait_acquires": 4030,
+        "worker_wait_ms": 3619.476713,
+        "claim_calls": 7140,
+        "claim_exec_ms": 5140.2873110000055,
+        "finish_calls": 5492,
+        "receiver_successes": 21083
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4379000,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 100486,
+        "wal_bytes": 124573910,
+        "wal_writes": 17847,
+        "wal_write_ms": 770.7270000000001,
+        "wal_fsyncs": 17087,
+        "wal_fsync_ms": 74000.55900000001,
+        "worker_acquires": 57756,
+        "worker_wait_acquires": 4358,
+        "worker_wait_ms": 3787.5108210000003,
+        "claim_calls": 7357,
+        "claim_exec_ms": 5355.085055999999,
+        "finish_calls": 5698,
+        "receiver_successes": 22211
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4378748,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 105486,
+        "wal_bytes": 130609245,
+        "wal_writes": 18305,
+        "wal_write_ms": 805.6930000000001,
+        "wal_fsyncs": 17545,
+        "wal_fsync_ms": 78735.907,
+        "worker_acquires": 60412,
+        "worker_wait_acquires": 4707,
+        "worker_wait_ms": 3984.240718,
+        "claim_calls": 7573,
+        "claim_exec_ms": 5586.147996999999,
+        "finish_calls": 5905,
+        "receiver_successes": 23319
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4374296,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 110486,
+        "wal_bytes": 136629397,
+        "wal_writes": 18715,
+        "wal_write_ms": 836.3240000000001,
+        "wal_fsyncs": 17955,
+        "wal_fsync_ms": 82892.808,
+        "worker_acquires": 63127,
+        "worker_wait_acquires": 4724,
+        "worker_wait_ms": 3986.113182,
+        "claim_calls": 7787,
+        "claim_exec_ms": 5826.536289000003,
+        "finish_calls": 6111,
+        "receiver_successes": 24441
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4369056,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 115487,
+        "wal_bytes": 142558179,
+        "wal_writes": 19166,
+        "wal_write_ms": 865.883,
+        "wal_fsyncs": 18406,
+        "wal_fsync_ms": 87614.41200000001,
+        "worker_acquires": 65836,
+        "worker_wait_acquires": 4980,
+        "worker_wait_ms": 4050.772438,
+        "claim_calls": 8005,
+        "claim_exec_ms": 6063.0962960000015,
+        "finish_calls": 6315,
+        "receiver_successes": 25583
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4372268,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 120486,
+        "wal_bytes": 148069268,
+        "wal_writes": 19544,
+        "wal_write_ms": 892.7990000000001,
+        "wal_fsyncs": 18784,
+        "wal_fsync_ms": 91586.98300000001,
+        "worker_acquires": 68447,
+        "worker_wait_acquires": 5378,
+        "worker_wait_ms": 4195.299365000001,
+        "claim_calls": 8215,
+        "claim_exec_ms": 6296.091116000003,
+        "finish_calls": 6513,
+        "receiver_successes": 26721
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4377696,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 125486,
+        "wal_bytes": 153448224,
+        "wal_writes": 19939,
+        "wal_write_ms": 925.344,
+        "wal_fsyncs": 19179,
+        "wal_fsync_ms": 95700.42100000002,
+        "worker_acquires": 71117,
+        "worker_wait_acquires": 5435,
+        "worker_wait_ms": 4204.200905000001,
+        "claim_calls": 8428,
+        "claim_exec_ms": 6548.878268000001,
+        "finish_calls": 6718,
+        "receiver_successes": 27817
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4372952,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 130486,
+        "wal_bytes": 159976025,
+        "wal_writes": 20444,
+        "wal_write_ms": 965.439,
+        "wal_fsyncs": 19684,
+        "wal_fsync_ms": 101016.585,
+        "worker_acquires": 73803,
+        "worker_wait_acquires": 5814,
+        "worker_wait_ms": 4384.801931,
+        "claim_calls": 8641,
+        "claim_exec_ms": 6816.09429,
+        "finish_calls": 6925,
+        "receiver_successes": 28929
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4369824,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 135486,
+        "wal_bytes": 165776904,
+        "wal_writes": 20827,
+        "wal_write_ms": 997.299,
+        "wal_fsyncs": 20067,
+        "wal_fsync_ms": 105261.17500000002,
+        "worker_acquires": 76417,
+        "worker_wait_acquires": 6332,
+        "worker_wait_ms": 4688.461096,
+        "claim_calls": 8835,
+        "claim_exec_ms": 7071.589461999993,
+        "finish_calls": 7113,
+        "receiver_successes": 30075
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4367620,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 140486,
+        "wal_bytes": 171243998,
+        "wal_writes": 21219,
+        "wal_write_ms": 1032.407,
+        "wal_fsyncs": 20459,
+        "wal_fsync_ms": 109549.07800000001,
+        "worker_acquires": 79024,
+        "worker_wait_acquires": 6865,
+        "worker_wait_ms": 5110.264332,
+        "claim_calls": 9035,
+        "claim_exec_ms": 7324.626505999997,
+        "finish_calls": 7304,
+        "receiver_successes": 31151
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4362884,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 145486,
+        "wal_bytes": 177435479,
+        "wal_writes": 21646,
+        "wal_write_ms": 1071.018,
+        "wal_fsyncs": 20886,
+        "wal_fsync_ms": 114332.12700000001,
+        "worker_acquires": 81666,
+        "worker_wait_acquires": 7362,
+        "worker_wait_ms": 5476.390606,
+        "claim_calls": 9235,
+        "claim_exec_ms": 7595.5577059999905,
+        "finish_calls": 7497,
+        "receiver_successes": 32289
+      },
+      {
+        "linux_host": {
+          "mem_available_kib": 4350008,
+          "mem_total_kib": 6072344,
+          "pgmajfault": 33049,
+          "pswpin": 409,
+          "pswpout": 7982
+        },
+        "elapsed_ms": 150486,
+        "wal_bytes": 184104613,
+        "wal_writes": 22028,
+        "wal_write_ms": 1107.752,
+        "wal_fsyncs": 21268,
+        "wal_fsync_ms": 118629.89,
+        "worker_acquires": 84277,
+        "worker_wait_acquires": 7893,
+        "worker_wait_ms": 5684.231529,
+        "claim_calls": 9425,
+        "claim_exec_ms": 7847.5509929999935,
+        "finish_calls": 7683,
+        "receiver_successes": 33417
+      }
+    ],
+    "k6_process_cpu_seconds": 44.580836,
+    "pg_backend_sample_counts": {
+      "relay_api/active/Client/ClientRead": 6,
+      "relay_api/active/IO/WalSync": 18,
+      "relay_api/active/LWLock/WALWrite": 68,
+      "relay_api/active/none": 27,
+      "relay_api/idle in transaction/Client/ClientRead": 4,
+      "relay_api/idle in transaction/none": 6,
+      "relay_worker/active/IO/WalSync": 3,
+      "relay_worker/active/LWLock/WALWrite": 32,
+      "relay_worker/active/none": 9,
+      "relay_worker/idle in transaction/Client/ClientRead": 2,
+      "relay_worker/idle in transaction/none": 1
+    },
+    "pg_load": {
+      "container_cpu_seconds": 138.2273738,
+      "statements": [
+        {
+          "role": "relay_api",
+          "statement": "Authenticate",
+          "calls": 37117,
+          "total_exec_ms": 688.0182529999992,
+          "wal_bytes": 0,
+          "shared_block_hits": 74234,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "begin",
+          "calls": 37116,
+          "total_exec_ms": 298.4012900000013,
+          "wal_bytes": 0,
+          "shared_block_hits": 0,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "commit",
+          "calls": 37116,
+          "total_exec_ms": 30.562390000000743,
+          "wal_bytes": 0,
+          "shared_block_hits": 0,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "InsertEventAndDeliveries",
+          "calls": 37116,
+          "total_exec_ms": 39159.32754800028,
+          "wal_bytes": 91052271,
+          "shared_block_hits": 1605019,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "LockTenant",
+          "calls": 37116,
+          "total_exec_ms": 143037.17011900106,
+          "wal_bytes": 2322348,
+          "shared_block_hits": 111348,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "PreparePublish",
+          "calls": 37116,
+          "total_exec_ms": 1441.9970909999959,
+          "wal_bytes": 0,
+          "shared_block_hits": 238904,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "ReserveAdmission",
+          "calls": 37116,
+          "total_exec_ms": 7582.522175999975,
+          "wal_bytes": 5667518,
+          "shared_block_hits": 2461151,
+          "shared_blocks_read": 1
+        },
+        {
+          "role": "relay_worker",
+          "statement": "begin",
+          "calls": 7934,
+          "total_exec_ms": 5.198724999999982,
+          "wal_bytes": 0,
+          "shared_block_hits": 0,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "ClaimDueDeliveries",
+          "calls": 9528,
+          "total_exec_ms": 7957.919016999995,
+          "wal_bytes": 45127409,
+          "shared_block_hits": 1935619,
+          "shared_blocks_read": 3
+        },
+        {
+          "role": "relay_worker",
+          "statement": "commit",
+          "calls": 7934,
+          "total_exec_ms": 5.7259779999999765,
+          "wal_bytes": 0,
+          "shared_block_hits": 0,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "DispatchEnabled",
+          "calls": 34074,
+          "total_exec_ms": 1893.097272000016,
+          "wal_bytes": 517428,
+          "shared_block_hits": 211355,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "ExpiredInFlight",
+          "calls": 153,
+          "total_exec_ms": 11.764998999999996,
+          "wal_bytes": 602,
+          "shared_block_hits": 14064,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "FinishSuccessfulDeliveries",
+          "calls": 7781,
+          "total_exec_ms": 4438.140401000003,
+          "wal_bytes": 28513794,
+          "shared_block_hits": 1253806,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "LoadSigningSnapshot",
+          "calls": 34074,
+          "total_exec_ms": 1050.805608999997,
+          "wal_bytes": 9258,
+          "shared_block_hits": 206427,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "SweepUnavailableDeliveries",
+          "calls": 153,
+          "total_exec_ms": 119.41272399999995,
+          "wal_bytes": 3944,
+          "shared_block_hits": 21650,
+          "shared_blocks_read": 0
+        }
+      ],
+      "tables": {
+        "deliveries": {
+          "updates": 67773,
+          "hot_updates": 0
+        },
+        "delivery_attempts": {
+          "updates": 33808,
+          "hot_updates": 22240
+        },
+        "tenant_admission": {
+          "updates": 36786,
+          "hot_updates": 36782
+        }
+      },
+      "wal": {
+        "buffers_full": 0,
+        "bytes": 176819916,
+        "checkpoints": 0,
+        "fsync_ms": 120617.38200000001,
+        "fsyncs": 21459,
+        "full_page_images": 215,
+        "records": 1501890,
+        "write_ms": 1121.4199999999998,
+        "writes": 21459
+      }
+    },
+    "pg_load_and_drain": {
+      "container_cpu_seconds": 142.57393330000002,
+      "statements": [
+        {
+          "role": "relay_api",
+          "statement": "Authenticate",
+          "calls": 37117,
+          "total_exec_ms": 688.0182529999992,
+          "wal_bytes": 0,
+          "shared_block_hits": 74234,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "begin",
+          "calls": 37116,
+          "total_exec_ms": 298.4012900000013,
+          "wal_bytes": 0,
+          "shared_block_hits": 0,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "commit",
+          "calls": 37116,
+          "total_exec_ms": 30.562390000000743,
+          "wal_bytes": 0,
+          "shared_block_hits": 0,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "InsertEventAndDeliveries",
+          "calls": 37116,
+          "total_exec_ms": 39159.32754800028,
+          "wal_bytes": 91052271,
+          "shared_block_hits": 1605019,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "LockTenant",
+          "calls": 37116,
+          "total_exec_ms": 143037.17011900106,
+          "wal_bytes": 2322348,
+          "shared_block_hits": 111348,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "PreparePublish",
+          "calls": 37116,
+          "total_exec_ms": 1441.9970909999959,
+          "wal_bytes": 0,
+          "shared_block_hits": 238904,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_api",
+          "statement": "ReserveAdmission",
+          "calls": 37116,
+          "total_exec_ms": 7582.522175999975,
+          "wal_bytes": 5667518,
+          "shared_block_hits": 2461151,
+          "shared_blocks_read": 1
+        },
+        {
+          "role": "relay_worker",
+          "statement": "begin",
+          "calls": 8722,
+          "total_exec_ms": 6.215349999999991,
+          "wal_bytes": 0,
+          "shared_block_hits": 0,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "ClaimDueDeliveries",
+          "calls": 10561,
+          "total_exec_ms": 8683.040146000005,
+          "wal_bytes": 48957203,
+          "shared_block_hits": 2097969,
+          "shared_blocks_read": 3
+        },
+        {
+          "role": "relay_worker",
+          "statement": "commit",
+          "calls": 8722,
+          "total_exec_ms": 6.436565999999982,
+          "wal_bytes": 0,
+          "shared_block_hits": 0,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "DispatchEnabled",
+          "calls": 37116,
+          "total_exec_ms": 2084.2592200000195,
+          "wal_bytes": 609272,
+          "shared_block_hits": 230111,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "ExpiredInFlight",
+          "calls": 166,
+          "total_exec_ms": 11.943759999999996,
+          "wal_bytes": 602,
+          "shared_block_hits": 14090,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "FinishSuccessfulDeliveries",
+          "calls": 8556,
+          "total_exec_ms": 4818.456166000002,
+          "wal_bytes": 31414800,
+          "shared_block_hits": 1376250,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "LoadSigningSnapshot",
+          "calls": 37116,
+          "total_exec_ms": 1130.6906479999982,
+          "wal_bytes": 9904,
+          "shared_block_hits": 221662,
+          "shared_blocks_read": 0
+        },
+        {
+          "role": "relay_worker",
+          "statement": "SweepUnavailableDeliveries",
+          "calls": 166,
+          "total_exec_ms": 138.34083199999995,
+          "wal_bytes": 24442,
+          "shared_block_hits": 26944,
+          "shared_blocks_read": 0
+        }
+      ],
+      "tables": {
+        "deliveries": {
+          "updates": 73967,
+          "hot_updates": 0
+        },
+        "delivery_attempts": {
+          "updates": 36930,
+          "hot_updates": 23631
+        },
+        "tenant_admission": {
+          "updates": 37056,
+          "hot_updates": 37052
+        }
+      },
+      "wal": {
+        "buffers_full": 0,
+        "bytes": 184428593,
+        "checkpoints": 0,
+        "fsync_ms": 133033.412,
+        "fsyncs": 23063,
+        "full_page_images": 215,
+        "records": 1583747,
+        "write_ms": 1190.5259999999998,
+        "writes": 23063
+      }
+    },
+    "pg_sample_errors": 0,
+    "pg_samples": 30,
+    "worker_pool": {
+      "acquire_ms_total": 5841.963653,
+      "acquires": 85571,
+      "canceled_acquires": 0,
+      "empty_pool_acquires": 7995,
+      "empty_pool_wait_ms_total": 5698.959541
+    }
+  },
+  "drain_seconds": 13.52858654,
+  "dropped_iterations": 385,
+  "duplicate_receipts": 0,
+  "events": 37116,
+  "expected_deliveries": 37116,
+  "fanout": 1,
+  "fsync": "on",
+  "full_page_writes": "on",
+  "go": "go1.27.5",
+  "go_heap_bytes_after_drain": 34277960,
+  "goarch": "amd64",
+  "gomaxprocs": 8,
+  "goos": "linux",
+  "host_cpus": 8,
+  "k6": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/amd64)",
+  "measured_429": 0,
+  "measured_dropped_iterations": 0,
+  "measured_other_errors": 0,
+  "payload_bytes": 65536,
+  "pending": 0,
+  "pg": "18.7",
+  "pg_settings": {
+    "checkpoint_timeout": "10min",
+    "commit_delay": "1000",
+    "commit_siblings": "1",
+    "max_wal_size": "8GB",
+    "shared_buffers": "1GB",
+    "wal_compression": "lz4",
+    "wal_init_zero": "off",
+    "wal_sync_method": "fdatasync"
+  },
+  "profile": "slow",
+  "queue_sampling": {
+    "samples": [
+      {
+        "oldest_active_ms": 906,
+        "elapsed_ms": 5486,
+        "active_deliveries": 222
+      },
+      {
+        "oldest_active_ms": 1826,
+        "elapsed_ms": 10486,
+        "active_deliveries": 465
+      },
+      {
+        "oldest_active_ms": 2027,
+        "elapsed_ms": 15486,
+        "active_deliveries": 498
+      },
+      {
+        "oldest_active_ms": 2094,
+        "elapsed_ms": 20486,
+        "active_deliveries": 523
+      },
+      {
+        "oldest_active_ms": 2358,
+        "elapsed_ms": 25486,
+        "active_deliveries": 589
+      },
+      {
+        "oldest_active_ms": 2940,
+        "elapsed_ms": 30486,
+        "active_deliveries": 734
+      },
+      {
+        "oldest_active_ms": 3156,
+        "elapsed_ms": 35487,
+        "active_deliveries": 788
+      },
+      {
+        "oldest_active_ms": 3230,
+        "elapsed_ms": 40486,
+        "active_deliveries": 806
+      },
+      {
+        "oldest_active_ms": 3365,
+        "elapsed_ms": 45486,
+        "active_deliveries": 840
+      },
+      {
+        "oldest_active_ms": 3437,
+        "elapsed_ms": 50486,
+        "active_deliveries": 858
+      },
+      {
+        "oldest_active_ms": 3634,
+        "elapsed_ms": 55486,
+        "active_deliveries": 907
+      },
+      {
+        "oldest_active_ms": 3670,
+        "elapsed_ms": 60486,
+        "active_deliveries": 916
+      },
+      {
+        "oldest_active_ms": 3846,
+        "elapsed_ms": 65486,
+        "active_deliveries": 960
+      },
+      {
+        "oldest_active_ms": 4066,
+        "elapsed_ms": 70486,
+        "active_deliveries": 1013
+      },
+      {
+        "oldest_active_ms": 4779,
+        "elapsed_ms": 75486,
+        "active_deliveries": 1191
+      },
+      {
+        "oldest_active_ms": 5194,
+        "elapsed_ms": 80486,
+        "active_deliveries": 1293
+      },
+      {
+        "oldest_active_ms": 5861,
+        "elapsed_ms": 85486,
+        "active_deliveries": 1460
+      },
+      {
+        "oldest_active_ms": 6346,
+        "elapsed_ms": 90486,
+        "active_deliveries": 1582
+      },
+      {
+        "oldest_active_ms": 6814,
+        "elapsed_ms": 95486,
+        "active_deliveries": 1698
+      },
+      {
+        "oldest_active_ms": 7302,
+        "elapsed_ms": 100486,
+        "active_deliveries": 1821
+      },
+      {
+        "oldest_active_ms": 7865,
+        "elapsed_ms": 105486,
+        "active_deliveries": 1963
+      },
+      {
+        "oldest_active_ms": 8398,
+        "elapsed_ms": 110486,
+        "active_deliveries": 2094
+      },
+      {
+        "oldest_active_ms": 8851,
+        "elapsed_ms": 115487,
+        "active_deliveries": 2208
+      },
+      {
+        "oldest_active_ms": 9437,
+        "elapsed_ms": 120486,
+        "active_deliveries": 2345
+      },
+      {
+        "oldest_active_ms": 9893,
+        "elapsed_ms": 125486,
+        "active_deliveries": 2470
+      },
+      {
+        "oldest_active_ms": 10434,
+        "elapsed_ms": 130486,
+        "active_deliveries": 2604
+      },
+      {
+        "oldest_active_ms": 10970,
+        "elapsed_ms": 135486,
+        "active_deliveries": 2738
+      },
+      {
+        "oldest_active_ms": 11541,
+        "elapsed_ms": 140486,
+        "active_deliveries": 2881
+      },
+      {
+        "oldest_active_ms": 11994,
+        "elapsed_ms": 145486,
+        "active_deliveries": 2993
+      },
+      {
+        "oldest_active_ms": 12496,
+        "elapsed_ms": 150486,
+        "active_deliveries": 3115
+      }
+    ],
+    "sample_errors": 0,
+    "measurement": {
+      "first_request_ms": 32808,
+      "duration_ms": 120000,
+      "samples": 24,
+      "first_active_deliveries": 788,
+      "last_active_deliveries": 3115,
+      "peak_active_deliveries": 3115,
+      "sample_span_ms": 114999,
+      "slope_deliveries_per_second": 21.974298162107306
+    }
+  },
+  "rate": 250,
+  "receiver_e2e_ms_p50_p95_p99": [
+    5661.418328,
+    13139.723476,
+    13554.597599
+  ],
+  "receiver_success_samples": 37116,
+  "retry_attempts": 0,
+  "sampled_peak_active_deliveries": 3115,
+  "sampled_peak_go_heap_bytes": 68628680,
+  "sampled_peak_pg_connections": 90,
+  "seconds": 120,
+  "signed_attempts": 37116,
+  "split_phases": false,
+  "succeeded": 37116,
+  "synchronous_commit": "on",
+  "tenants": 20,
+  "warmup_seconds": 30,
+  "worker_pool": 24,
+  "worker_slots": 128
+}

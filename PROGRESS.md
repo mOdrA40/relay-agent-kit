@@ -1,6 +1,6 @@
 # Implementation progress
 
-Status as of 2026-12-16: M7 local correctness and security gates passed. The M7 performance follow-up improved sustained acceptance and p95 on dev. The 1,000 events/s and p95 below 100 ms target remains unmet in the local benchmark. Local Compose remains health-only for the worker.
+Status as of 2026-12-21: M7.1 completed the [signed matrix](docs/release/benchmark.md#m71-signed-matrix). All three normal 1 KiB single-endpoint runs met the two-minute publish target. Local Compose remains health-only for the worker.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
@@ -11,7 +11,7 @@ Status as of 2026-12-16: M7 local correctness and security gates passed. The M7 
 | M4 Secure outbound + signing | PASS | Linux make check, TLS fixtures, PostgreSQL race tests and Compose passed |
 | M5 Retry + replay + quotas | PASS | Linux make check, PostgreSQL 18.7 race and Compose integration passed |
 | M6 Observability + operational hardening | PASS | Linux make check, PostgreSQL race integration and Compose restore rehearsal passed |
-| M7 Verification + release | PASS (local gates) | Compose lifecycle, PostgreSQL race, fuzz, build and review passed. Performance target missed and matrix coverage is reported below. |
+| M7 Verification + release | PASS (local gates) | T01–T22 and 144 signed runs. Capacity limits and the staging decision are recorded below. |
 
 ## Evidence log (append, do not fabricate)
 
@@ -156,3 +156,11 @@ Status as of 2026-12-16: M7 local correctness and security gates passed. The M7 
 - Both 1,800 s fixtures exited 0 on WSL2 8 vCPUs, 6 GB, Linux k6 on the same laptop, 128 slots, API/worker pools 64/24 and 1 GB shared buffers. The first missed at 993.186 accepted/s, p95 82.46 ms and 12,264 drops. With the query change and 8 GB WAL target, DispatchEnabled averaged 6.48 shared hits instead of 194.61. The second accepted 1,800,000 measured requests at 1,000/s, p95 34.13 ms, p99 92.40 ms, zero drops, zero 429s and zero measured errors. All 1,829,999 committed events including warm-up delivered. Active depth started at 21 and ended at 26 over 360 samples with peak sampled age 314 ms. Mean WAL fsync was 5.521 ms, WAL 5,679 bytes/event and two checkpoints completed. [Results, limitations and raw summaries](docs/release/benchmark.md#passing-measurement)
 - Restored the original WSL configuration with matching SHA-256 and verified Docker at 2 vCPUs and 4 GB configured. Linux `make check`, tagged benchmark race tests, vet, lint and govulncheck exited 0.
 - Windows `mingw32-make test-integration` exited 0 including PostgreSQL (72.598s), Compose, SIGKILL recovery (8s) and backup restore. Linux PostgreSQL integration race exited 0 (71.826s). Windows `mingw32-make test-fuzz` exited 0. This result covers one successful synthetic run on the tuned laptop. Repeat on representative deployment hardware before sizing production.
+
+### 2026-12-21 — M7.1 final release candidate audit
+
+- Reviewed M0–M7 on dev from `f19030a`. Corrected one high-impact worker configuration defect. The PostgreSQL lease and minimum remaining time round in opposite directions, so sub-millisecond headroom could prevent every send until attempts ran out. Startup now checks the effective millisecond values. Focused positive and negative lease and benchmark receiver tests exited 0. No migration or dependency change. [Audit scope](docs/release/verification.md)
+- Replaced the unsigned benchmark shortcut with fenced signing snapshots, vault decryption and production HMAC before the simulated receiver. Stopped claims before final counts and added retry, duplicate receipt and signed attempt counters. Excluded an unsigned pilot, three interrupted runs and one database startup failure. Each affected slot was repeated. All 144 signed fixtures exited 0. Verified 48 combinations with three distinct raw result pairs each, durable PostgreSQL and exact database reconciliation. The three 120 s normal single-endpoint 1 KiB runs at 1,000/s had p95 16.649, 16.553 and 38.419 ms with zero measurement drops. The historical 30-minute run skipped signing. [Matrix and reproduction](docs/release/benchmark.md#m71-signed-matrix)
+- Of 29,874,670 expected deliveries across disposable databases, 18,389,155 succeeded and 11,485,515 remained active across 51 tests after bounded drain. Zero dead rows and duplicate receipts observed. k6 dropped 16,546 measurement iterations across the whole matrix. Restored WSL byte-for-byte (SHA-256 match) and verified Docker at 2 vCPUs with 4 GB configured.
+- Clean index export on Linux passed `make check`, tagged benchmark race tests, vet, lint and govulncheck with exit 0. Windows PostgreSQL integration for relay-admin passed in 73.764s.
+- Windows `mingw32-make test-integration` exited 0 including Compose lifecycle, SIGKILL recovery (7s with fixture lease advancement) and restore. Linux PostgreSQL integration race exited 0 (78.154s). Windows `mingw32-make test-fuzz` exited 0. No known open critical/high findings within the reviewed scope. GO for controlled staging preparation. NO-GO for production until target-network egress, HTTPS, secrets, capacity and whole-instance recovery are verified. No remote CI, push, deployment or public traffic.

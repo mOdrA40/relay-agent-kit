@@ -79,6 +79,26 @@ func sampleBenchPGWaits(ctx context.Context, db *pgxpool.Pool) ([]benchPGWait, e
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[benchPGWait])
 }
 
+// Only the network and remote receiver are simulated. The worker still reads
+// the fenced snapshot and decrypts the current endpoint key on every attempt.
+type benchReceiver struct {
+	claim   store.Claim
+	receive worker.TransportFunc
+	signed  *atomic.Int64
+}
+
+func (r benchReceiver) Send(ctx context.Context, url, id string, body, secret []byte) (webhook.Response, error) {
+	if webhook.ValidateURL(url) != nil || len(secret) != 32 || id != r.claim.EventID.String() {
+		return webhook.Response{}, webhook.ErrDestination
+	}
+	sig := webhook.BenchmarkSignature(secret, id, time.Now().Unix(), body)
+	if len(sig) != 47 || !strings.HasPrefix(sig, "v1,") {
+		return webhook.Response{}, webhook.ErrDestination
+	}
+	r.signed.Add(1)
+	return r.receive(ctx, r.claim)
+}
+
 func TestK6Benchmark(t *testing.T) {
 	if os.Getenv("RELAY_BENCH") != "1" {
 		t.Skip("opt-in load benchmark")
@@ -202,6 +222,7 @@ func TestK6Benchmark(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	var mu sync.Mutex
 	latencies := make([]float64, 0)
+	received := make(map[[16]byte]struct{})
 	fake := worker.TransportFunc(func(sendCtx context.Context, c store.Claim) (webhook.Response, error) {
 		if profile == "slow" {
 			delay := time.NewTimer(500 * time.Millisecond)
@@ -222,11 +243,18 @@ func TestK6Benchmark(t *testing.T) {
 			return webhook.Response{}, err
 		}
 		mu.Lock()
+		received[c.ID.Bytes] = struct{}{}
 		latencies = append(latencies, float64(time.Since(wire.Timestamp))/float64(time.Millisecond))
 		mu.Unlock()
 		return webhook.Response{Status: 204}, nil
 	})
-	process, err := worker.New(store.New(workerPool), fake, workerConfig, logger)
+	queue := store.New(workerPool)
+	var signed atomic.Int64
+	transport := worker.TransportFunc(func(sendCtx context.Context, c store.Claim) (webhook.Response, error) {
+		receiver := benchReceiver{claim: c, receive: fake, signed: &signed}
+		return worker.NewSignedTransport(queue, vault, receiver, workerConfig).Send(sendCtx, c)
+	})
+	process, err := worker.New(queue, transport, workerConfig, logger)
 	requireOK(t, err)
 	work, cancelWork := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -242,7 +270,8 @@ func TestK6Benchmark(t *testing.T) {
 			done <- nil
 		}
 	}()
-	defer func() { cancelWork(); requireOK(t, <-done) }()
+	stopWorker := sync.OnceFunc(func() { cancelWork(); requireOK(t, <-done) })
+	defer stopWorker()
 	script, err := filepath.Abs(filepath.Join("..", "..", "bench", "publish.js"))
 	requireOK(t, err)
 	k6 := exec.CommandContext(ctx, "k6", "run", "--quiet", "--no-usage-report", "--summary-export", outPath, script)
@@ -355,20 +384,23 @@ func TestK6Benchmark(t *testing.T) {
 		}
 	}
 	drainSeconds := time.Since(drainStarted).Seconds()
+	// Finish already claimed work before taking the receiver and SQL counts.
+	stopWorker()
 	// Count history just once. A large fixture can take longer to scan than
 	// the normal per-statement timeout. Only this read-only transaction gets it.
-	var total, want, succeeded, dead, remaining, attempts int
+	var total, want, succeeded, dead, remaining, attempts, retries int
 	requireOK(t, pgx.BeginTxFunc(ctx, db, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '120s'"); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT e.events, e.expected, d.succeeded, d.dead, d.remaining,
-			(SELECT count(*) FROM delivery_attempts)
+			a.attempts, a.retries
 			FROM (SELECT count(*) AS events, coalesce(sum(initial_delivery_count),0) AS expected FROM events) e
+			CROSS JOIN (SELECT count(*) AS attempts, count(*) FILTER (WHERE attempt_no > 1) AS retries FROM delivery_attempts) a
 			CROSS JOIN (SELECT count(*) FILTER(WHERE state='succeeded') AS succeeded,
 				count(*) FILTER(WHERE state='dead') AS dead,
 				count(*) FILTER(WHERE state NOT IN ('dead','succeeded','cancelled')) AS remaining
-				FROM deliveries) d`).Scan(&total, &want, &succeeded, &dead, &remaining, &attempts)
+				FROM deliveries) d`).Scan(&total, &want, &succeeded, &dead, &remaining, &attempts, &retries)
 	}))
 	if diagnostics {
 		pgDrained, err = snapshotBenchPG(ctx, db)
@@ -411,6 +443,9 @@ func TestK6Benchmark(t *testing.T) {
 	}
 	var memory runtime.MemStats
 	runtime.ReadMemStats(&memory)
+	result["signed_attempts"] = signed.Load()
+	result["retry_attempts"] = retries
+	result["duplicate_receipts"] = len(samples) - len(received)
 	result["go_heap_bytes_after_drain"] = memory.HeapAlloc
 	result["receiver_success_samples"] = len(samples)
 	result["delivery_per_second_including_warmup_and_drain"] = float64(succeeded) / time.Since(loadStarted).Seconds()
@@ -468,7 +503,8 @@ func TestK6Benchmark(t *testing.T) {
 	requireOK(t, os.WriteFile(filepath.Join(dir, "reconciliation.json"), report, 0o600))
 	t.Logf("results: %s", dir)
 	t.Logf("%s", report)
-	if total < accepted || want != total*fanout || succeeded+dead+remaining != want {
+	if signed.Load() == 0 || int64(len(samples)) > signed.Load() || succeeded > len(received) ||
+		total < accepted || want != total*fanout || succeeded+dead+remaining != want {
 		t.Fatal("database reconciliation failed")
 	}
 	if total == 0 {

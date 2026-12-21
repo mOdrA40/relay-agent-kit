@@ -1,8 +1,70 @@
 # M7 benchmark report
 
-The [21 December laptop run](#passing-measurement) met the 30-minute
-publish target at 1,000 accepted/s, p95 34.13 ms and zero drops.
-Earlier runs below document the tuning history and failed measurements.
+The [M7.1 signed matrix](#m71-signed-matrix) supersedes the earlier
+capacity evidence. The [30-minute run](#passing-measurement) at p95
+34.13 ms simulated transport **before** signing. Only the M7.1 runs
+include key lookup, decryption and HMAC. All receivers were simulated.
+
+## M7.1 signed matrix
+
+On 21 December 2026, the three normal 1 KiB, single-endpoint measurements
+at 1,000 offered events/s met the two-minute goal. Publish p95 was
+16.649, 16.553 and 38.419 ms at 120,001, 120,000 and 120,001 measured
+202 responses. All three recorded zero measured drops, errors, 429s
+and outstanding deliveries after drain. Simulated receiver p95 was
+37.04, 36.02 and 104.19 ms. The publish target concerns API acceptance.
+No 30-minute signed measurement was made.
+
+[Summary CSV](results/m71/summary.csv) has one row per run. Use its
+`run` field to locate the corresponding `-k6.json` and
+`-reconciliation.json` in [raw results](results/m71/). Publish counts,
+latency and drops exclude warm-up. Database totals include warm-up.
+Each run used a fresh disposable database. After up to 120 s drain the
+worker stopped claiming and finished outstanding claims before counting.
+
+| Profile | Runs | Events | Expected deliveries | Succeeded | Pending | Runs with pending | Measured drops |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Normal | 48 | 3,320,562 | 9,959,350 | 8,230,442 | 1,728,908 | 6 | 4,480 |
+| Slow | 48 | 3,326,943 | 9,980,231 | 2,546,449 | 7,433,782 | 36 | 1,670 |
+| Fault | 48 | 3,310,293 | 9,935,089 | 7,612,264 | 2,322,825 | 9 | 10,396 |
+
+All 29,874,670 expected deliveries reconciled. There were zero dead
+rows, duplicate successful receipts, measured 429s or other measured
+request errors. Across 19,183,384 reserved attempts, 583,561 were retries
+and 19,182,805 reached signing. A reservation does not imply a send.
+The 11,485,515 outstanding deliveries remained in disposable databases
+at measurement end. Their eventual outcomes are unknown. Dropped k6
+iterations represent unscheduled requests. No zero-loss claim extends
+to unsubmitted requests or work after fixture teardown.
+
+Normal backlog remained after drain in all six 1,000/s five-endpoint runs.
+At five endpoints this input demands 5,000 deliveries/s. With a 500 ms
+receiver and 128 slots, the ideal ceiling is 256 deliveries/s before
+overhead. Size admission against delivery demand and receiver latency.
+
+Reproduce from the M7.1 revision (base `f19030a` plus the worker
+validation and signed fixture changes). Windows 11, Ryzen 7 8845HS,
+15.3 GiB visible, Docker data on D: NVMe, WSL2 8 vCPUs and 6 GB,
+Linux amd64 Go 1.27.5, k6 2.4.0 and PostgreSQL 18.7 on the same laptop.
+The [sustained profile](../../bench/README.md) kept durable commits,
+1 GB shared buffers and an 8 GB WAL target. On a Linux fixture with
+Docker access and k6 on PATH run the following sequentially.
+
+```sh
+RELAY_BENCH_DIAGNOSTICS=1 RELAY_BENCH_SUSTAINED_DB=1 \
+RELAY_BENCH_SHARED_BUFFERS_MB=1024 RELAY_BENCH_MAX_WAL_GB=8 \
+RELAY_BENCH_API_POOL=64 RELAY_BENCH_WORKER_POOL=24 RELAY_BENCH_WORKER_SLOTS=128 \
+RELAY_BENCH_WARMUP=30 RELAY_BENCH_DURATION=120 RELAY_BENCH_DRAIN=120 sh bench/matrix.sh
+```
+
+The recorded runs used equivalent individual `make bench` calls, resumed
+after Docker interruptions. An unsigned pilot, three interrupted attempts
+and one PostgreSQL fixture startup error were excluded and replaced.
+All 48 combinations have three distinct signed results. The slow profile
+adds 500 ms and the fault profile returns 503 on roughly 10% of first
+attempts. Network DNS, TLS and remote HTTP are outside these timings.
+
+## Historical measurements
 
 Run date 16 December 2026, Asia/Jakarta. Runtime baseline d94e8df on dev,
 with M7 fixture and benchmark changes in the working tree. The application

@@ -199,7 +199,10 @@ dispatch worker accept `RELAY_DB_MAX_CONNS` (default 20, range 1–128) and
 `RELAY_DB_TIMEOUT` (default 5s). The dispatch worker also accepts
 `RELAY_WORKER_CONCURRENCY`, `RELAY_LEASE_TTL`, `RELAY_HTTP_TIMEOUT`, and
 `RELAY_POLL_INTERVAL`. Startup rejects invalid settings and a lease that
-cannot accommodate the send deadline and finalization margin.
+cannot accommodate the send deadline and finalization margin. The lease
+rounded down to milliseconds must strictly exceed the sum of the HTTP
+timeout, DB timeout and one second rounded up to milliseconds. Allow
+additional time for the claim transaction, queue handoff and signing read.
 
 Size the pool budget across all API and worker replicas and reserve capacity
 for PostgreSQL administration and migrations. Start PostgreSQL, run the one-shot

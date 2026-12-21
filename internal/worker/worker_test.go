@@ -340,3 +340,22 @@ func TestRejectInvalidConfig(t *testing.T) {
 		t.Fatal("accepted invalid lease")
 	}
 }
+
+func TestLeaseMillisecondHeadroom(t *testing.T) {
+	for _, tc := range []struct {
+		lease, extra time.Duration
+		valid        bool
+	}{
+		{16*time.Second + 500*time.Microsecond, 0, false},
+		{16*time.Second + time.Millisecond, 500 * time.Microsecond, false},
+		{16*time.Second + 2*time.Millisecond, 500 * time.Microsecond, true},
+		{30 * time.Second, 0, true},
+	} {
+		cfg := DefaultConfig()
+		cfg.Lease = tc.lease
+		cfg.DBTimeout += tc.extra
+		if (ValidateConfig(cfg) == nil) != tc.valid {
+			t.Errorf("lease %s, extra DB timeout %s: want valid=%v", tc.lease, tc.extra, tc.valid)
+		}
+	}
+}
