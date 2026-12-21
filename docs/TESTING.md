@@ -1,13 +1,58 @@
 # Verification strategy
 
+## M9 local HTTPS staging
+
+Run `make staging` from the repository root with GNU Make, a POSIX shell,
+awk and Docker Linux. On Windows, use Git Bash tools and `mingw32-make`.
+The build uses the pinned Go image and the PostgreSQL digest from
+`compose.yaml`. The standalone run does not require a pre-existing stack,
+external account, host CA change or host port. The same rehearsal runs
+inside `make test-integration` in CI. No staging service is deployed.
+
+The disposable PostgreSQL container has networking disabled except loopback.
+M8 first checks the ordinary release processes. Once the release worker
+stops, a separate race-enabled Go test binary starts the worker using the
+production queue, configuration checks, vault, signer and HTTPS sender.
+The release API remains live behind a local test TLS proxy. See
+[ADR-0003](adr/0003-local-https-staging.md) for test-only DNS, trust and
+socket substitution. The receiver checks SNI, Host, method, media type,
+timestamp freshness, stable ID and HMAC independently. The test compares
+every received body to the stored bytes. No external DNS answer is used.
+
+The client rejects an untrusted ingress certificate. Metrics and probes
+return 404 through the proxy. Unauthenticated access returns 401. The
+same publish key and bytes return the same 202 receipt twice. A changed
+body with that key returns 409. The database must contain just one event.
+
+| Destination | Expected observation | Delivery |
+|---|---|---|
+| Success | One signed HTTPS request, 204 | succeeded |
+| Retry | 503, at least one second delay, fresh signature timestamp and 204 | succeeded |
+| Redirect | 302 with no follow-up request | dead |
+| Wrong TLS name | One rejected handshake, no HTTP request | dead |
+| Mixed DNS | Public and loopback answers rejected before dial | dead |
+| Organization deny list | Pinned candidate denied before dial | dead |
+
+Require five dials, four signed HTTP requests, six terminal deliveries
+and seven durable attempts. The script exits nonzero on disagreement.
+It also rejects tampered signatures, changed bytes, duplicate headers
+and stale timestamps using a fixed independent reference vector.
+The cluster, certificates and temporary credentials live only in the
+disposable fixture. On failure inspect the failed check and Docker
+availability, then rerun the standalone command with fresh state.
+No latency or capacity claim follows from this functional test.
+
+## Earlier regression coverage
+
 M8 runs as part of `make test-integration`. The standard Compose harness
 checks the production service profiles, rejects an empty deny list and
 exercises the operator grant script in a rolled-back transaction. The
 TLS fixture copies the standard binaries to a PostgreSQL container with
 no external network and a fresh cluster on temporary storage. It checks
 hostname mismatch, rejection of local grant mode, migration, admin access,
-unsafe role defaults, TLS sessions, readiness and shutdown. It does not
-send a webhook or exercise the operator's ingress or firewall. Unit tests
+unsafe role defaults, TLS sessions, readiness and shutdown. Its M9 extension
+sends only loopback webhooks. The operator's ingress and firewall remain
+outside these tests. Unit tests
 cover secret sources, redaction, file bounds, role and URL validation.
 
 M7 extends the Compose smoke test through publish, delivery success, retry,

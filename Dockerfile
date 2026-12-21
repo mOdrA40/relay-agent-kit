@@ -25,6 +25,14 @@ COPY --from=integration-build /fixture/relay-worker /bin/relay-worker
 USER 65532:65532
 ENTRYPOINT ["/bin/relay-worker"]
 
+FROM build AS staging-build
+RUN CGO_ENABLED=1 go test -race -c -tags=integration,staging -trimpath -buildvcs=false -o /fixture/staging.test ./internal/webhook
+
+FROM scratch AS staging-tests
+COPY --from=staging-build /fixture/staging.test /staging.test
+USER 65532:65532
+ENTRYPOINT ["/staging.test"]
+
 FROM scratch
 COPY --from=build /out/ /bin/
 COPY --from=base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

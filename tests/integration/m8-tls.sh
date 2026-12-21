@@ -4,8 +4,12 @@ set -eu
 export MSYS_NO_PATHCONV=1
 api=$1
 pg_image=$2
+stage_image=$(docker build -q --target staging-tests .)
+stage=$(docker create --network none "$stage_image")
+trap 'docker container rm "$stage" >/dev/null' EXIT
 tls=$(docker run --rm -d --network none --user postgres --tmpfs /tmp:rw,exec,mode=1777 --entrypoint sleep "$pg_image" 180)
-trap 'docker stop -t 1 "$tls" >/dev/null 2>&1 || true' EXIT
+trap 'docker stop -t 1 "$tls" >/dev/null 2>&1 || true; docker container rm "$stage" >/dev/null' EXIT
+docker cp "$stage:/staging.test" - | docker exec -i "$tls" tar -xf - -C /tmp
 for binary in relay-api relay-worker relay-admin; do
   docker cp "$api:/bin/$binary" - | docker exec -i "$tls" tar -xf - -C /tmp
 done
@@ -64,8 +68,37 @@ for verb in api worker; do
   done
 done
 test "$(psql -XAt -h /tmp -c "SELECT count(DISTINCT a.usename) FROM pg_stat_activity a JOIN pg_stat_ssl s USING(pid) WHERE s.ssl AND a.usename IN ('relay_api','relay_worker')")" = 2
-kill -TERM "$worker" "$api"
+kill -TERM "$worker"
 wait "$worker"
+# Only the test worker may claim synthetic endpoints. The release API stays
+# live. The receiver certificate is trusted solely by the test sender.
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=hooks.relay-demo.com \
+  -addext subjectAltName=DNS:hooks.relay-demo.com -keyout receiver.key -out receiver.crt 2>/dev/null
+./staging.test -test.v -test.timeout=60s -test.run '^TestStage'
+psql -Xq -h /tmp -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM events) <> 1
+    OR (SELECT count(*) FROM deliveries) <> 6
+    OR (SELECT count(*) FROM deliveries WHERE state='succeeded') <> 2
+    OR (SELECT count(*) FROM deliveries WHERE state='dead' AND last_error_code='destination_policy') <> 3
+    OR (SELECT count(*) FROM deliveries WHERE state='dead' AND last_error_code='http_permanent') <> 1
+    OR (SELECT count(*) FROM delivery_attempts) <> 7
+    OR (SELECT count(*) FROM delivery_attempts WHERE outcome='permanent' AND error_code='destination_policy' AND http_status IS NULL) <> 3
+    OR (SELECT count(*) FROM delivery_attempts WHERE outcome='permanent' AND http_status=302) <> 1
+    OR (SELECT count(*) FROM delivery_attempts WHERE outcome='success' AND http_status=204) <> 2
+    OR NOT EXISTS (
+      SELECT FROM delivery_attempts a JOIN delivery_attempts b
+        ON a.tenant_id=b.tenant_id AND a.delivery_id=b.delivery_id
+      WHERE a.attempt_no=1 AND a.outcome='retryable' AND a.http_status=503
+        AND b.attempt_no=2 AND b.outcome='success' AND b.http_status=204
+        AND b.started_at >= a.finished_at + interval '1 second'
+    ) THEN RAISE EXCEPTION 'HTTPS staging reconciliation failed';
+  END IF;
+END $$;
+SQL
+echo 'HTTPS staging reconciled 1 event, 6 deliveries, 7 attempts, 2 successes and 4 expected terminal rejections'
+kill -TERM "$api"
 wait "$api"
 pg_ctl -D /tmp/pg -m fast -w stop
 SH

@@ -1,6 +1,6 @@
 # Implementation progress
 
-Status as of 2026-12-21: M8 adds a separate [production profile](docs/runbooks/PRODUCTION.md). Local Compose remains health-only for the worker. Target infrastructure verification is still required before customer traffic.
+Status as of 2026-12-21: M9 exercises [local HTTPS staging](docs/TESTING.md#m9-local-https-staging) with the M8 production configuration. Local Compose remains health-only for the worker. Target infrastructure verification is still required before customer traffic.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
@@ -13,6 +13,7 @@ Status as of 2026-12-21: M8 adds a separate [production profile](docs/runbooks/P
 | M6 Observability + operational hardening | PASS | Linux make check, PostgreSQL race integration and Compose restore rehearsal passed |
 | M7 Verification + release | PASS (local gates) | T01–T22 and 144 signed runs. Capacity limits and the staging decision are recorded below. |
 | M8 Production configuration | PASS (local gates) | File secrets, roles, TLS, isolated dispatch and regression checks. Site controls pending. |
+| M9 HTTPS staging | PASS (isolated laptop) | Verified HTTPS ingress, signed receiver, retry, rejection and attempt counts. External deployment untested. |
 
 ## Evidence log (append, do not fabricate)
 
@@ -172,3 +173,10 @@ Status as of 2026-12-21: M8 adds a separate [production profile](docs/runbooks/P
 - Production requires explicit role URLs, verified TLS, restricted secret files and a configured worker deny list. New API and worker connections check role identity, privilege boundaries, TLS and durability. The production grant script reuses reviewed column permissions and rejects unsafe role configurations and selected excessive grants. [Operator rollout and rollback](docs/runbooks/PRODUCTION.md)
 - The initial lint run reported QF1001 and the first TLS harness could not find binaries copied into a tmpfs mount. Simplified hostname validation and extracted the binary stream inside the container. Repeated with the corrected staged sources. Linux `make check`, tagged race checks, vet, lint and govulncheck exited 0. Windows `mingw32-make test-integration` exited 0 including PostgreSQL 18.7 (relay-admin 114.638s), Compose, SIGKILL recovery (6s with fixture lease advancement), backup restore and grants. Network-isolated PostgreSQL TLS rehearsal verified wrong hostname and local grant refusal, rejection of asynchronous commit and schema CREATE, migration, admin tenant creation, API and dispatch readiness and graceful shutdown.
 - Linux PostgreSQL integration race exited 0 (92.252s). Windows `mingw32-make test-fuzz` exited 0. The 144-run performance matrix was excluded by request. No remote CI, external webhook, push or deployment. Staging still needs operator verification of actual image digest, ingress TLS, secret mounts, DNS and firewall rules, signed HTTPS capacity and full-instance recovery before admitting customers.
+
+### 2026-12-21 — M9 isolated HTTPS staging
+
+- Started from `b628ebe` on dev. Added M9 to PLAN.md and [ADR-0003](docs/adr/0003-local-https-staging.md). The standalone target and CI integration share a network-disabled rehearsal. The standard release dispatch process passes readiness and stops before the test binary starts a race-instrumented worker. Only the test binary replaces resolution, trust roots and final socket routing. No production application code, schema, credentials, dependencies or WSL settings changed.
+- Windows `mingw32-make staging` exited 0 (TestStageHTTPS 1.53s). The synthetic client rejected an untrusted issuer. A matching publish retry returned the original receipt, altered bytes returned 409. Six endpoints produced four signed HTTP requests and one failed TLS handshake. The receiver independently verified signatures, ID, exact stored body, SNI and timestamps. The 503 retried after at least one second. A redirect was not followed. Mixed DNS and denied ranges were rejected before dial. Database reconciliation confirmed one event, six deliveries, seven attempts, two successes and four expected permanent rejections.
+- Linux clean export `make check`, focused benchmark race tests, vet, lint and govulncheck with integration and staging tags exited 0. Windows `mingw32-make test-integration` exited 0 with PostgreSQL 18.7 (relay-admin 77.997s), SIGKILL recovery (7s with fixture lease advancement), backup restore, role guards and production TLS. TestStageHTTPS passed again in 3.81s and TestStageVerifier passed.
+- Linux integration race exited 0 (80.253s). Windows `mingw32-make test-fuzz` exited 0. No external webhook traffic, remote CI, deployment or repeated 144-run benchmark. Verify real ingress, DNS, egress, remote capacity and recovery at the target site before admitting customers.

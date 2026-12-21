@@ -13,6 +13,7 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 | M6 | Observability & ops | 2–4 days | M5 |
 | M7 | Fault tests & release | 3–5 days | M6 |
 | M8 | Production configuration and security hardening | local verification | M7.1 |
+| M9 | Isolated HTTPS staging | local verification | M8 |
 
 ## M0 — Foundation
 - Inspect installed Go, Docker, OS, git. Establish module, separate `cmd/relay-api`, `cmd/relay-worker`, `cmd/relay-admin` (CLI for bootstrap/migrations). Health endpoints only; no false readiness.
@@ -54,6 +55,11 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Require file credentials, distinct role URLs, verified database TLS, private probes and an explicit worker deny list in production. Separate migration from operator-reviewed grants. Keep the API, signing, lease and queue contracts unchanged.
 - Local gates include malformed configuration and redaction tests, Compose profile validation, database privilege checks, isolated PostgreSQL TLS with hostname rejection, release API and dispatch readiness, shutdown, regression, integration, race, fuzz, lint, generation and vulnerability checks. No throughput change or full matrix rerun required.
 - Staging must independently prove ingress and egress controls, deployed secret permissions, signed HTTPS capacity and recovery before customer traffic. Local closure does not authorize deployment.
+
+## M9 — Staging and end-to-end HTTPS validation
+- Follow [ADR-0003](docs/adr/0003-local-https-staging.md). Exercise a TLS reverse proxy, release API, TLS PostgreSQL, worker, production signer and HTTPS receiver using only synthetic data on an isolated laptop.
+- Require verified TLS in both directions, exact persisted webhook bytes, independent signature checks, stable IDs across retries, idempotent publishing, 503 recovery, no redirect following, blocked DNS and invalid certificate rejection. Reconcile durable events, delivery states, attempts and receiver observations.
+- Keep all routing substitutes test-only. Require clean shutdown, regression, integration, race and security checks. No external deployment, public traffic, production authorization or repeated M7 load matrix.
 
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

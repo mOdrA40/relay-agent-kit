@@ -51,6 +51,10 @@ Do not combine the file with the local Compose stack.
 
 ## Network controls before activation
 
+Run the [M9 rehearsal](../TESTING.md#m9-local-https-staging) before
+staging promotion. This local check leaves real ingress, egress, DNS and
+remote receiver verification to the authorized target environment.
+
 - Terminate TLS on the host reverse proxy with a trusted certificate and
   forward only API paths to 127.0.0.1 on RELAY_API_PORT. Disable request
   body and authorization logging, apply rate limits and cap request bodies

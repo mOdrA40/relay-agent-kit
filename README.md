@@ -2,6 +2,19 @@
 
 Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Untuk staging dan produksi, gunakan [panduan produksi M8](docs/runbooks/PRODUCTION.md) dan [Compose terpisah](compose.production.yaml). Siapkan PostgreSQL dengan TLS, file kredensial per role, proxy TLS dan firewall egress sebelum mengaktifkan pengiriman. [ADR-0002](docs/adr/0002-production.md) menjelaskan batas tanggung jawab operator.
 
+## Staging HTTPS di laptop
+
+Jalankan `make staging` dari root proyek dengan Docker Linux, GNU Make dan
+shell POSIX. Di Windows gunakan `mingw32-make staging` dengan Git Bash di
+PATH. Build pertama memerlukan image dan modul yang dipatok. Tidak perlu
+menyiapkan kredensial pelanggan, membuka port atau memasang CA di host.
+
+Tes berjalan tanpa jaringan eksternal. Satu event menghasilkan enam
+delivery, tujuh attempt dan empat permintaan HTTPS bertanda tangan.
+Dua delivery berhasil dan empat sengaja ditolak. [Panduan M9](docs/TESTING.md#m9-local-https-staging)
+menjelaskan pemeriksaan serta batas bukti ini. Profil produksi dan Compose
+lokal tidak berubah.
+
 ## Menjalankan Relay secara lokal
 
 Gunakan Docker dengan container Linux, Compose yang mendukung `!override`, OpenSSL dan shell POSIX. Jalankan dari root proyek. Contoh ini membuat kredensial acak untuk database baru dan menolak menimpa file yang ada. Untuk volume M0, ikuti [panduan upgrade](docs/runbooks/OPERATIONS.md) terlebih dahulu.

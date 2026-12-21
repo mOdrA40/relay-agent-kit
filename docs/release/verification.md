@@ -60,6 +60,17 @@ receiver. `TestBenchSignedReceiver` checks valid delivery and rejects
 invalid key length, event ID and URL. T12–T15 remain the independent
 checks for signature correctness and network behavior.
 
+### M9 local HTTPS rehearsal
+
+Use [make staging](../TESTING.md#m9-local-https-staging) to run the
+production-mode API with disposable PostgreSQL and verified HTTPS at
+ingress and receipt. T09 and T12–T16 now also have a combined test
+across the publish, claim, signing, TLS, retry and finalization boundaries.
+The independent receiver checks the exact persisted payload, ID and
+signature. SQL assertions require the expected attempt outcomes and
+minimum retry delay. See [ADR-0003](../adr/0003-local-https-staging.md)
+for the boundary between the release processes and the test worker.
+
 ### Deployment prerequisites
 
 Local Compose keeps the worker health-only and tests a separate executable.
