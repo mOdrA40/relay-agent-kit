@@ -8,6 +8,7 @@ import (
 )
 
 type benchQueueSample struct {
+	OldestMS  int64 `json:"oldest_active_ms"`
 	ElapsedMS int64 `json:"elapsed_ms"`
 	Active    int64 `json:"active_deliveries"`
 }

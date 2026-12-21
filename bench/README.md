@@ -29,8 +29,9 @@ RELAY_BENCH_RATE=250 RELAY_BENCH_FANOUT=5 RELAY_BENCH_PROFILE=fault make bench
 Run one profile at a time. Repeat the selected rates and payload/fan-out
 combinations described in the [test plan](../docs/TESTING.md). The load driver
 uses k6 constant arrival rate. Its dropped iterations include warm-up and
-measurement. Each scenario has a fixed VU budget of half the target rate
-rounded up, with a minimum of 20. Drops can occur when in-flight requests
+measurement. Each scenario preallocates one second of arrivals with
+a minimum of 20 VUs. Measurement allows up to twice that number.
+Drops can occur when in-flight requests
 occupy all VUs. The throughput metric counts measurement-phase 202s. The API
 handler is real, the listener belongs to the test fixture, and the receiver
 transport is simulated. Receiver latency ends at simulated receipt, before
@@ -139,3 +140,29 @@ last and peak active deliveries, sample coverage, and the fitted trend
 in deliveries per second. Interpret the trend with the raw samples and
 check for missing observations. Successful drain verifies committed
 delivery outcomes separately from queue stability under load.
+
+Each queue sample also records the age in milliseconds of the oldest active
+delivery since creation, including in-flight and scheduled retry work.
+Use `-SplitPhases` (`RELAY_BENCH_SPLIT=1`) for a short isolation test. Only
+the publisher runs during load. The worker starts after load statistics
+are captured. Divide completed deliveries by drain seconds for a conservative
+worker rate including reconciliation. Split runs deliberately accumulate
+work and do not qualify for the sustained target.
+
+For longer measurements the sizing runner accepts up to 1,800 seconds.
+`-SustainedDB` (`RELAY_BENCH_SUSTAINED_DB=1` with diagnostics) gives the
+disposable database 512 MB shared buffers, a 4 GB WAL size target, a
+10-minute checkpoint timeout and LZ4 WAL compression. It also sets
+`wal_init_zero=off`, `wal_sync_method=fdatasync`, `commit_delay=1000`
+and `commit_siblings=1`. The disposable worker role uses `enable_sort=off`
+to favor ordered scans and `jit=off` to avoid compilation of short queries.
+Inspect the plans before using role-wide planner settings on another workload.
+[PostgreSQL WAL settings](https://www.postgresql.org/docs/18/runtime-config-wal.html)
+
+Allow extra disk space for WAL and recovery time after a crash. The report records actual
+settings. Fsync, full-page writes and synchronous commit remain required.
+
+```powershell
+./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots 32 -WorkerPool 24 -Warmup 15 -Duration 60 -SplitPhases
+./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots 128 -WorkerPool 24 -ApiPool 48 -Duration 300 -SustainedDB
+```

@@ -14,6 +14,8 @@ import (
 type benchIntervalSample struct {
 	ElapsedMS          int64   `json:"elapsed_ms"`
 	WALBytes           int64   `json:"wal_bytes"`
+	WALWrites          int64   `json:"wal_writes"`
+	WALWriteMS         float64 `json:"wal_write_ms"`
 	WALFsyncs          int64   `json:"wal_fsyncs"`
 	WALFsyncMS         float64 `json:"wal_fsync_ms"`
 	WorkerAcquires     int64   `json:"worker_acquires"`
@@ -34,6 +36,8 @@ func sampleBenchInterval(ctx context.Context, db, workerPool *pgxpool.Pool, elap
 		WorkerWaitMS:       pool.EmptyAcquireWaitTime().Seconds() * 1000,
 	}
 	err := db.QueryRow(ctx, `SELECT wal_bytes::bigint,
+		(SELECT coalesce(sum(writes), 0)::bigint FROM pg_stat_io WHERE object = 'wal'),
+		(SELECT coalesce(sum(write_time), 0) FROM pg_stat_io WHERE object = 'wal'),
 		(SELECT coalesce(sum(fsyncs), 0)::bigint FROM pg_stat_io WHERE object = 'wal'),
 		(SELECT coalesce(sum(fsync_time), 0) FROM pg_stat_io WHERE object = 'wal'),
 		stats.claim_calls, stats.claim_exec_ms, stats.finish_calls
@@ -41,7 +45,8 @@ func sampleBenchInterval(ctx context.Context, db, workerPool *pgxpool.Pool, elap
 		SELECT
 			coalesce(sum(calls) FILTER (WHERE starts_with(sql_body, 'with due as materialized')), 0)::bigint AS claim_calls,
 			coalesce(sum(total_exec_time) FILTER (WHERE starts_with(sql_body, 'with due as materialized')), 0) AS claim_exec_ms,
-			coalesce(sum(calls) FILTER (WHERE starts_with(sql_body, 'with timing as materialized')), 0)::bigint AS finish_calls
+			coalesce(sum(calls) FILTER (WHERE starts_with(sql_body, 'with timing as materialized')
+				OR starts_with(sql_body, 'with batch as materialized')), 0)::bigint AS finish_calls
 		FROM (
 			SELECT calls, total_exec_time,
 				lower(ltrim(regexp_replace(ltrim(query), '^([[:blank:]]*--[^\n]*\n)+', ''))) AS sql_body
@@ -49,7 +54,7 @@ func sampleBenchInterval(ctx context.Context, db, workerPool *pgxpool.Pool, elap
 			WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
 				AND userid = (SELECT oid FROM pg_roles WHERE rolname = 'relay_worker') AND toplevel
 		) AS worker_statements
-	) AS stats`).Scan(&sample.WALBytes, &sample.WALFsyncs, &sample.WALFsyncMS,
+	) AS stats`).Scan(&sample.WALBytes, &sample.WALWrites, &sample.WALWriteMS, &sample.WALFsyncs, &sample.WALFsyncMS,
 		&sample.ClaimCalls, &sample.ClaimExecMS, &sample.FinishCalls)
 	return sample, err
 }

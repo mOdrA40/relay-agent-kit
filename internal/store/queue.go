@@ -106,6 +106,56 @@ func (s *Store) Finalize(ctx context.Context, c Claim, result Result) (bool, err
 	return applied, nil
 }
 
+// FinalizeSuccesses commits a bounded group of 2xx results. Each stale lease
+// returns false in input order. Missing attempt history aborts the entire group.
+func (s *Store) FinalizeSuccesses(ctx context.Context, claims []Claim, statuses []int32) ([]bool, error) {
+	n := len(claims)
+	if n == 0 || n > 64 || len(statuses) != n {
+		return nil, errors.New("invalid success batch size")
+	}
+	type deliveryKey struct{ tenant, id pgtype.UUID }
+	positions := make(map[deliveryKey]int, n)
+	params := db.FinishSuccessfulDeliveriesParams{
+		TenantIds: make([]pgtype.UUID, n), DeliveryIds: make([]pgtype.UUID, n),
+		Tokens: make([]pgtype.UUID, n), AttemptNumbers: make([]int32, n), Statuses: statuses,
+	}
+	for i, claim := range claims {
+		if statuses[i] < 200 || statuses[i] >= 300 {
+			return nil, errors.New("invalid success status")
+		}
+		key := deliveryKey{claim.TenantID, claim.ID}
+		if _, exists := positions[key]; exists {
+			return nil, errors.New("duplicate delivery in success batch")
+		}
+		positions[key] = i
+		params.TenantIds[i] = claim.TenantID
+		params.DeliveryIds[i] = claim.ID
+		params.Tokens[i] = claim.Token
+		params.AttemptNumbers[i] = claim.Attempt
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	applied := make([]bool, n)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := s.queries.WithTx(tx).FinishSuccessfulDeliveries(ctx, params)
+		if err != nil {
+			return fmt.Errorf("finish successful deliveries: %w", err)
+		}
+		for _, row := range rows {
+			if !row.AttemptUpdated {
+				return errors.New("matching started attempt missing")
+			}
+			applied[positions[deliveryKey{row.TenantID, row.ID}]] = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("finalize success batch: %w", err)
+	}
+	return applied, nil
+}
+
 func validResult(result Result) bool {
 	if result.Delay < 0 || result.Delay > 24*time.Hour || len(result.Code) > 64 ||
 		(result.HTTPStatus != 0 && (result.HTTPStatus < 100 || result.HTTPStatus > 599)) {

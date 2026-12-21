@@ -68,6 +68,12 @@ func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetw
 	if diagnostics {
 		command = append(command, "-c", "shared_preload_libraries=pg_stat_statements",
 			"-c", "track_io_timing=on", "-c", "track_wal_io_timing=on")
+		if benchNumber(t, "RELAY_BENCH_SUSTAINED_DB", 0, 0, 1) == 1 {
+			command = append(command, "-c", "shared_buffers=512MB", "-c", "max_wal_size=4GB",
+				"-c", "checkpoint_timeout=10min", "-c", "wal_compression=lz4",
+				"-c", "wal_init_zero=off", "-c", "wal_sync_method=fdatasync",
+				"-c", "commit_delay=1000", "-c", "commit_siblings=1")
+		}
 	}
 	password := hex.EncodeToString(randomBytes())
 	options := []tc.ContainerCustomizer{postgres.WithDatabase("relay"), postgres.WithPassword(password), tc.WithCmd(command...),

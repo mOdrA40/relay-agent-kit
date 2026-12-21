@@ -1,11 +1,14 @@
 param(
     [ValidateRange(1, 1000)] [int] $Rate,
     [ValidateRange(1, 60)] [int] $Warmup = 30,
-    [ValidateRange(1, 300)] [int] $Duration = 120,
+    [ValidateRange(1, 1800)] [int] $Duration = 120,
     [ValidateRange(1, 600)] [int] $Drain = 300,
     [ValidateRange(1, 128)] [int] $WorkerSlots = 16,
     [ValidateRange(1, 64)] [int] $WorkerPool = 20,
+    [ValidateRange(1, 64)] [int] $ApiPool = 20,
     [switch] $ClaimProfile,
+    [switch] $SplitPhases,
+    [switch] $SustainedDB,
     [string] $K6Exe,
     [string] $ToolsImage = 'relay-m0-tools'
 )
@@ -39,7 +42,10 @@ try {
         '--env', "RELAY_BENCH_DURATION=$Duration", '--env', "RELAY_BENCH_DRAIN=$Drain",
         '--env', "RELAY_BENCH_WORKER_SLOTS=$WorkerSlots",
         '--env', "RELAY_BENCH_WORKER_POOL=$WorkerPool",
+        '--env', "RELAY_BENCH_API_POOL=$ApiPool",
         '--env', "RELAY_BENCH_CLAIM_PROFILE=$([int] $ClaimProfile.IsPresent)",
+        '--env', "RELAY_BENCH_SPLIT=$([int] $SplitPhases.IsPresent)",
+        '--env', "RELAY_BENCH_SUSTAINED_DB=$([int] $SustainedDB.IsPresent)",
         '--env', 'RELAY_BENCH_DIAGNOSTICS=1', '--env', 'RELAY_BENCH_CONTAINER_PORT=39080',
         '--env', "RELAY_BENCH_DOCKER_NETWORK=$name",
         '--volume', '/var/run/docker.sock:/var/run/docker.sock', '--volume', "${root}:/src",

@@ -40,6 +40,7 @@ func snapshotBenchPG(ctx context.Context, db *pgxpool.Pool) (benchPGSnapshot, er
 		                      'usage_usec ([0-9]+)'))[1]::double precision / 1000000,
 		         trim(pg_read_file('/sys/fs/cgroup/cpuacct/cpuacct.usage', 0, 64, true))::double precision / 1000000000),
 		jsonb_build_object(
+			'checkpoints', (SELECT num_done FROM pg_stat_checkpointer),
 			'bytes', wal_bytes, 'records', wal_records, 'full_page_images', wal_fpi, 'buffers_full', wal_buffers_full,
 			'writes', io.writes, 'write_ms', io.write_time, 'fsyncs', io.fsyncs, 'fsync_ms', io.fsync_time),
 		(SELECT jsonb_object_agg(relname, jsonb_build_object('updates', n_tup_upd, 'hot_updates', n_tup_hot_upd))
@@ -74,6 +75,7 @@ func snapshotBenchPG(ctx context.Context, db *pgxpool.Pool) (benchPGSnapshot, er
 				WHEN starts_with(sql_body, 'select e.enabled') THEN 'DispatchEnabled'
 				WHEN starts_with(sql_body, 'select id from deliveries') THEN 'LockInFlight'
 				WHEN starts_with(sql_body, 'with timing as materialized') THEN 'FinishDeliveryAndAttempt'
+				WHEN starts_with(sql_body, 'with batch as materialized') THEN 'FinishSuccessfulDeliveries'
 				WHEN starts_with(sql_body, 'select tenant_id, id, lease_token, attempt_count') THEN 'ExpiredInFlight'
 				WHEN starts_with(sql_body, 'with unavailable as materialized') THEN 'SweepUnavailableDeliveries'
 				WHEN starts_with(sql_body, 'select e.url, e.master_key_id') THEN 'LoadSigningSnapshot'

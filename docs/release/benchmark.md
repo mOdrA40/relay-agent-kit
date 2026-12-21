@@ -457,7 +457,7 @@ A used the SQL at `ccea3cb`. B moved ordered selection, row locking with
 join. The composite endpoint foreign key ensures one match. Disabled
 endpoints still consume a candidate slot and are cancelled. PostgreSQL
 remained free to select the index. To reproduce B in a separate clean
-checkout, run `git apply bench/claim-before-join.patch` and `make generate`.
+checkout of `e1f41a0`, run `git apply bench/claim-before-join.patch` and `make generate`.
 Run each variant with the following command from its own checkout.
 
 ```powershell
@@ -510,3 +510,138 @@ qualified for the conditional 30-minute test requiring three stable runs
 at 1,000/s, publish p95 below 100 ms, zero measured drops and full drain
 reconciliation. Next, compare WAL sync latency and worker completion
 rate in matched intervals at equal accepted load.
+
+## M7 isolation and sustained throughput, 20 December 2026
+
+The source baseline was `e1f41a0` on dev. Each run used a fresh durable
+PostgreSQL 18.7 instance and Go 1.27.5 in Docker Desktop on Linux WSL2
+(8 vCPUs, 4 GiB configured). Native Windows k6 2.4.0 shared the same
+Ryzen 7 8845HS laptop. All runs offered 1,000 events/s across 80 tenants,
+one simulated destination per 1 KiB event. The transport simulates success
+without public HTTPS, DNS, signing or external latency. The UTC start
+prefixes identify [k6 and reconciliation files](results/). Queue depth
+includes scheduled and in-flight deliveries. Samples are five seconds apart
+and can miss shorter spikes. Publish p95 covers accepted measurement
+requests. Event totals include warm-up and any commits with lost responses.
+
+### Isolation
+
+With 32 slots, API pool 20 and worker pool 24, each short run had 15 s
+warm-up and 60 s measurement. The split run (132947) held the worker
+until publishing ended. Publish reached 1,000.017/s at p95 9.43 ms.
+The worker then drained 74,999 deliveries in 45.22 s, about 1,658/s
+including reconciliation. These separate rates do not establish sustained
+capacity while both roles share PostgreSQL.
+
+| Concurrent run | Publish p95 ms | Finalize calls | PostgreSQL CPU s | WAL B/event | WAL syncs during load |
+|---|---:|---:|---:|---:|---:|
+| Original 133204 | 33.95 | 74,973 | 215.42 | 4,998 | 37,731 |
+| Batched success 133348 | 13.17 | 10,038 | 176.66 | 4,913 | 44,473 |
+
+The batch reduced transaction overhead. PostgreSQL still had to flush WAL
+frequently. WAL bytes per committed event include drain. CPU and statement
+calls cover load. Each short variant ran once.
+
+### Longer screens
+
+All screens below used 30 s warm-up and 300 s measurement. The worker
+pool stayed at 24. The first screen introduced 512 MB shared buffers,
+4 GB max WAL size, a 10-minute checkpoint timeout and LZ4 WAL compression.
+The following four screens also used open_datasync, wal_init_zero off,
+1,000 microseconds commit delay and one sibling. With open_datasync,
+durable writes include synchronization in the write timing. Starting
+at 134721 k6 preallocated 1,000 VUs and allowed up to 2,000 during
+measurement after the original 500 VU limit caused drops.
+
+| UTC | Slots / API pool | Accepted/s | Publish p95 ms | Drops | Peak / last active | Mean WAL write ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 133526 | 64 / 20 | 997.660 | 143.71 | 702 | 28,305 / 33 | 0.09 |
+| 134118 | 64 / 20 | 999.640 | 19.97 | 109 | 53 / 41 | 3.56 |
+| 134721 | 64 / 20 | 1,000 | 15.10 | 0 | 46 / 33 | 3.33 |
+| 135306 | 64 / 20 | 792.177 | 2,732.74 | 62,348 | 66 / 55 | 8.83 |
+| 135908 | 64 / 48 | 977.343 | 2,184.13 | 6,798 | 111,215 / 111,215 | 10.85 |
+
+Two failure modes appeared. At 135306 the API pool had 458,058 acquisitions
+that waited, up from 11,799 at 134721. WALWrite dominated sampled active
+API waits while the queue stayed small. At 135908 a live generic EXPLAIN
+estimated one candidate and chose the active tenant index for selection,
+cancellation and reservation. The slowest claim reached 878 ms as the
+queue accumulated. Increasing the API pool alone did not clear that backlog.
+
+The next profile used fdatasync, 96 slots, pools 48/24 and a worker role
+with enable_sort and jit off. The claim locked an ordered batch before
+the endpoint join and rechecked the locked state by tenant and ID. The
+three 300 s runs at 140723, 141314 and 141913 reached 1,000/s with zero
+drops and p95 of 23.60, 23.07 and 24.51 ms. The oldest active sample
+peaked at 312 ms. The longer trial exposed another unstable plan. A live
+generic EXPLAIN showed the batch locking join scanning the active tenant
+index. The run was stopped after about eight minutes under host memory
+pressure with 142,644 active deliveries and oldest age 142.67 s.
+That interrupted run has no completed k6 or reconciliation report.
+
+Ordering the batch first and locking each delivery via a lateral lookup
+produced a composite tenant/ID index condition in EXPLAIN on the same
+database. With 32 results per transaction, 143432 still fell to 982.203/s
+at p95 1,916.09 ms with 5,339 drops, 39,428 active at the end and mean
+WAL fsync of 9.69 ms. The final profile raised both batch limits to 64
+and worker slots to 128. These changes were tested together. The screens
+do not isolate a causal share for each setting or establish a hardware limit.
+
+### 128-slot validation
+
+Use the [sustained database profile](../../bench/README.md) with 48 API
+connections and 24 worker connections. The settings are opt-in. The
+production connection limits and PostgreSQL role defaults remain operator
+choices. More slots increase concurrent delivery work and a failed success
+batch can leave up to 64 attempts for lease recovery.
+
+| UTC start | Accepted/s | Publish p95 ms | Measurement drops | Active first / peak / last | Oldest peak ms | Fitted growth/s | WAL B/event | Mean fsync ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 144116 | 1,000 | 19.49 | 0 | 21 / 166 / 37 | 170 | -0.004 | 5,029 | 3.54 |
+| 144707 | 1,000.003 | 41.25 | 0 | 27 / 1,036 / 84 | 929 | 0.236 | 5,075 | 3.99 |
+| 145257 | 1,000 | 18.76 | 0 | 28 / 122 / 38 | 144 | 0.008 | 5,043 | 3.56 |
+
+The three five-minute runs delivered all 989,695 committed events after
+drain. During the first 30-minute measurement at 145844, k6 recorded
+1,795,829 measured acceptances (997.68/s), 4,171 drops and publish p95
+346.74 ms. A live observation near the end showed 25,737 active deliveries.
+The fixture failed with SQLSTATE 57014 during the full history count under
+the five-second statement timeout. Only the k6 summary is available for
+that run. It cannot establish delivery reconciliation.
+
+The fixture now polls for active rows with EXISTS and counts history once
+in a read-only transaction with a local 120 s statement timeout. The
+application timeouts are unchanged. Drain seconds exclude that final count
+in subsequent runs. The 13,000-event smoke passed. A retry starting at
+153046 was interrupted before it produced a summary (container exit 137).
+
+### Completed 30-minute repeat on 21 December 2026
+
+The [k6 summary](results/20261221T021300.506608928-normal-k6.json) and
+[reconciliation](results/20261221T021300.506608928-normal-reconciliation.json)
+cover the same 128-slot profile, with the revised post-load counting.
+The fixture exited 0. This run missed the sustained target. It accepted
+1,799,961 measurement requests in 1,800 seconds (999.978/s) at publish
+p50/p95/p99 of 11.21/104.71/477.29 ms. There were 40 missed iterations,
+zero measured 429s and zero other measured response errors. All 1,829,959
+committed events including warm-up had one successful delivery each, with
+zero dead or pending. The simulated receiver p95 was 157.11 ms.
+
+All 360 measurement samples were present. Active deliveries started at
+28, peaked at 938 and ended at 36. The oldest recorded active age peaked
+at 723 ms and ended at 47 ms. Separate manual SQL probes occasionally
+showed a slightly negative wall-clock age. The stored samples in this
+run were all positive. The depth slope was +0.054 deliveries/s. Spikes
+cleared, but sustained stability needs more evidence. Mean depth in
+successive five-minute blocks rose from 28.6, 27.1 and 22.7 to 56.0,
+79.6 and 108.0. Within the first and last blocks, mean WAL fsync rose
+from 3.54 to 5.97 ms using the first and last counters in each block.
+
+PostgreSQL completed three checkpoints, emitted 10,747,165,937 WAL bytes
+(5,873 per committed event) and averaged 3.83 ms per fsync. Sampled
+active API backends showed 3,134 LWLock/WALWrite observations and 232
+IO/WalSync observations. The API pool recorded 244,713 acquisitions that
+waited. These counts measure contention and do not attribute individual
+request latency. The worker executed 155,576 success statements for
+1,829,959 deliveries. Repeating with isolated storage and a separate load
+generator would help distinguish storage contention from host scheduling.

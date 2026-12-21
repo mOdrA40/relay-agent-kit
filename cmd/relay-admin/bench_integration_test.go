@@ -84,7 +84,8 @@ func TestK6Benchmark(t *testing.T) {
 		t.Skip("opt-in load benchmark")
 	}
 	rate := benchNumber(t, "RELAY_BENCH_RATE", 100, 1, 1000)
-	duration := benchNumber(t, "RELAY_BENCH_DURATION", 120, 1, 300)
+	duration := benchNumber(t, "RELAY_BENCH_DURATION", 120, 1, 1800)
+	split := benchNumber(t, "RELAY_BENCH_SPLIT", 0, 0, 1) == 1
 	warmup := benchNumber(t, "RELAY_BENCH_WARMUP", 30, 1, 60)
 	fanout := benchNumber(t, "RELAY_BENCH_FANOUT", 1, 1, 5)
 	size := benchNumber(t, "RELAY_BENCH_PAYLOAD", 1024, 1024, 65536)
@@ -115,12 +116,16 @@ func TestK6Benchmark(t *testing.T) {
 	if fields := strings.Fields(string(version)); len(fields) < 2 || fields[1] != "v2.4.0" {
 		t.Fatal("benchmark requires k6 v2.4.0")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(warmup+duration+drain+90)*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Duration(warmup+duration+drain+210)*time.Second)
 	defer cancel()
 	db, adminURL, apiURL, workerURL, postgresContainer := testBenchDB(t, ctx, diagnostics, dockerNetwork, claimProfile)
 	if diagnostics {
 		_, err = db.Exec(ctx, "CREATE EXTENSION pg_stat_statements")
 		requireOK(t, err)
+		if benchNumber(t, "RELAY_BENCH_SUSTAINED_DB", 0, 0, 1) == 1 {
+			_, err = db.Exec(ctx, "ALTER ROLE relay_worker SET enable_sort = off; ALTER ROLE relay_worker SET jit = off")
+			requireOK(t, err)
+		}
 	}
 	if claimProfile {
 		requireOK(t, configureBenchClaimProfile(ctx, db))
@@ -225,7 +230,18 @@ func TestK6Benchmark(t *testing.T) {
 	requireOK(t, err)
 	work, cancelWork := context.WithCancel(ctx)
 	done := make(chan error, 1)
-	go func() { done <- process.Run(work) }()
+	startWorker := make(chan struct{})
+	if !split {
+		close(startWorker)
+	}
+	go func() {
+		select {
+		case <-startWorker:
+			done <- process.Run(work)
+		case <-work.Done():
+			done <- nil
+		}
+	}()
 	defer func() { cancelWork(); requireOK(t, <-done) }()
 	script, err := filepath.Abs(filepath.Join("..", "..", "bench", "publish.js"))
 	requireOK(t, err)
@@ -265,14 +281,15 @@ func TestK6Benchmark(t *testing.T) {
 			case <-sampleCtx.Done():
 				return
 			case <-ticker.C:
-				var connections, queueDepth int64
+				var connections, queueDepth, oldestMS int64
 				sampledAt := time.Since(queueClock)
 				if err := db.QueryRow(sampleCtx, `SELECT
 				  (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()),
-				  (SELECT count(*) FROM deliveries WHERE state IN ('pending','retry_wait','in_flight'))`).Scan(&connections, &queueDepth); err == nil {
+				  count(*), coalesce(extract(epoch FROM statement_timestamp()-min(created_at))*1000,0)::bigint
+				  FROM deliveries WHERE state IN ('pending','retry_wait','in_flight')`).Scan(&connections, &queueDepth, &oldestMS); err == nil {
 					maxSample[0] = max(maxSample[0], connections)
 					maxSample[1] = max(maxSample[1], queueDepth)
-					queueSamples = append(queueSamples, benchQueueSample{ElapsedMS: sampledAt.Milliseconds(), Active: queueDepth})
+					queueSamples = append(queueSamples, benchQueueSample{ElapsedMS: sampledAt.Milliseconds(), Active: queueDepth, OldestMS: oldestMS})
 				} else if sampleCtx.Err() == nil {
 					queueSampleErrors++
 				}
@@ -319,14 +336,16 @@ func TestK6Benchmark(t *testing.T) {
 		requireOK(t, err)
 	}
 	drainStarted := time.Now()
+	if split {
+		close(startWorker)
+	}
 	deadline := drainStarted.Add(time.Duration(drain) * time.Second)
-	var total, want, succeeded, dead, remaining, attempts int
 	for {
-		requireOK(t, db.QueryRow(ctx, `SELECT (SELECT count(*) FROM events), (SELECT coalesce(sum(initial_delivery_count),0) FROM events),
-			count(*) FILTER(WHERE state='succeeded'), count(*) FILTER(WHERE state='dead'),
-			count(*) FILTER(WHERE state NOT IN ('dead','succeeded','cancelled')), (SELECT count(*) FROM delivery_attempts)
-			FROM deliveries`).Scan(&total, &want, &succeeded, &dead, &remaining, &attempts))
-		if remaining == 0 || time.Now().After(deadline) {
+		var active bool
+		requireOK(t, db.QueryRow(ctx, `SELECT EXISTS (
+			SELECT FROM deliveries WHERE state IN ('pending','retry_wait','in_flight')
+		)`).Scan(&active))
+		if !active || time.Now().After(deadline) {
 			break
 		}
 		select {
@@ -336,6 +355,21 @@ func TestK6Benchmark(t *testing.T) {
 		}
 	}
 	drainSeconds := time.Since(drainStarted).Seconds()
+	// Count history just once. A large fixture can take longer to scan than
+	// the normal per-statement timeout. Only this read-only transaction gets it.
+	var total, want, succeeded, dead, remaining, attempts int
+	requireOK(t, pgx.BeginTxFunc(ctx, db, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '120s'"); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT e.events, e.expected, d.succeeded, d.dead, d.remaining,
+			(SELECT count(*) FROM delivery_attempts)
+			FROM (SELECT count(*) AS events, coalesce(sum(initial_delivery_count),0) AS expected FROM events) e
+			CROSS JOIN (SELECT count(*) FILTER(WHERE state='succeeded') AS succeeded,
+				count(*) FILTER(WHERE state='dead') AS dead,
+				count(*) FILTER(WHERE state NOT IN ('dead','succeeded','cancelled')) AS remaining
+				FROM deliveries) d`).Scan(&total, &want, &succeeded, &dead, &remaining, &attempts)
+	}))
 	if diagnostics {
 		pgDrained, err = snapshotBenchPG(ctx, db)
 		requireOK(t, err)
@@ -401,12 +435,21 @@ func TestK6Benchmark(t *testing.T) {
 			"interval_samples":         intervalSamples,
 			"interval_sample_errors":   intervalSampleErrors,
 		}
+		if split {
+			details["pg_worker_only"] = benchPGDelta(pgAfter, pgDrained)
+		}
 		if dockerNetwork == "" {
 			details["k6_process_cpu_seconds"] = (k6.ProcessState.UserTime() + k6.ProcessState.SystemTime()).Seconds()
 		}
 		result["diagnostics"] = details
 	}
 	result["fsync"] = fsync
+	result["split_phases"] = split
+	var settings map[string]string
+	requireOK(t, db.QueryRow(ctx, `SELECT jsonb_object_agg(name, current_setting(name))
+		FROM pg_settings WHERE name IN ('shared_buffers','max_wal_size','checkpoint_timeout','wal_compression',
+			'wal_init_zero','wal_sync_method','commit_delay','commit_siblings')`).Scan(&settings))
+	result["pg_settings"] = settings
 	result["synchronous_commit"] = synchronous
 	result["full_page_writes"] = fullPages
 	if claimProfile {

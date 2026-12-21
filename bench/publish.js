@@ -17,7 +17,8 @@ const size = Number(__ENV.RELAY_BENCH_PAYLOAD);
 const prefix = '{"type":"bench.created","data":{"content":"';
 const suffix = '"}}';
 const body = prefix + 'x'.repeat(size - prefix.length - suffix.length) + suffix;
-const vus = Math.max(20, Math.ceil(rate / 2));
+// Reserve one second of arrivals and allow a second of temporary headroom.
+const vus = Math.max(20, rate);
 export const options = {
   discardResponseBodies: true,
   summaryTrendStats: ['p(50)', 'p(95)', 'p(99)'],
@@ -26,7 +27,7 @@ export const options = {
   thresholds: { 'dropped_iterations{scenario:measure}': ['count>=0'] },
   scenarios: {
     warmup: {executor: 'constant-arrival-rate', rate, timeUnit: '1s', duration: warmup+'s', preAllocatedVUs: vus, gracefulStop: '0s'},
-    measure: {executor: 'constant-arrival-rate', rate, timeUnit: '1s', startTime: warmup+'s', duration: duration+'s', preAllocatedVUs: vus, gracefulStop: '6s'},
+    measure: {executor: 'constant-arrival-rate', rate, timeUnit: '1s', startTime: warmup+'s', duration: duration+'s', preAllocatedVUs: vus, maxVUs: 2*vus, gracefulStop: '6s'},
   },
 };
 export default function () {

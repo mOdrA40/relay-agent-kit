@@ -53,7 +53,7 @@ func DefaultConfig() Config {
 }
 
 const leaseMargin = time.Second
-const claimBatchLimit = 32
+const claimBatchLimit = 64
 
 var ErrDrainTimeout = errors.New("delivery drain timeout")
 
@@ -101,11 +101,24 @@ func (w *Worker) Run(ctx context.Context) error {
 	defer cancel()
 	jobs := make(chan store.Claim, w.cfg.Concurrency)
 	completed := make(chan struct{}, w.cfg.Concurrency)
+	// Keep the batcher local to this run. It stays alive until all slots
+	// have received their commit results, including during shutdown.
+	runner := *w
+	if batch, ok := w.queue.(successFinalizer); ok && w.cfg.Concurrency > 1 {
+		requests := make(chan successRequest)
+		runner.queue = &batchQueue{queue: w.queue, requests: requests}
+		var writer sync.WaitGroup
+		writer.Go(func() { writeSuccesses(batch, requests, min(w.cfg.Concurrency, claimBatchLimit)) })
+		defer func() {
+			close(requests)
+			writer.Wait()
+		}()
+	}
 	var wg sync.WaitGroup
 	for range w.cfg.Concurrency {
 		wg.Go(func() {
 			for claim := range jobs {
-				if !w.process(work, claim) {
+				if !runner.process(work, claim) {
 					wait(ctx, jitter(w.cfg.PollInterval))
 				}
 				completed <- struct{}{}
