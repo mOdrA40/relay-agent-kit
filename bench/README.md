@@ -166,3 +166,22 @@ settings. Fsync, full-page writes and synchronous commit remain required.
 ./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots 32 -WorkerPool 24 -Warmup 15 -Duration 60 -SplitPhases
 ./bench/sizing-windows.ps1 -Rate 1000 -WorkerSlots 128 -WorkerPool 24 -ApiPool 48 -Duration 300 -SustainedDB
 ```
+
+For the Linux laptop endurance profile, run Linux k6 on the fixture's PATH
+with a Docker daemon accessible to the fixture and the following settings.
+
+```sh
+RELAY_BENCH_DIAGNOSTICS=1 RELAY_BENCH_SUSTAINED_DB=1 \
+RELAY_BENCH_SHARED_BUFFERS_MB=1024 RELAY_BENCH_MAX_WAL_GB=8 \
+RELAY_BENCH_API_POOL=64 RELAY_BENCH_WORKER_POOL=24 RELAY_BENCH_WORKER_SLOTS=128 \
+RELAY_BENCH_RATE=1000 RELAY_BENCH_WARMUP=30 RELAY_BENCH_DURATION=1800 \
+RELAY_BENCH_DRAIN=300 make bench
+```
+
+Only the sustained diagnostics profile reads the buffer and WAL overrides.
+The ranges are 128–2048 MB and 1–16 GB respectively. Defaults remain
+512 MB and 4 GB. The fixture records the effective PostgreSQL settings.
+On Linux, interval samples include `linux_host` when procfs supplies all
+counters. Memory is in KiB. Subtract successive `pgmajfault`, `pswpin`
+and `pswpout` readings for major faults and swap pages across the visible
+kernel, including unrelated processes in the VM.

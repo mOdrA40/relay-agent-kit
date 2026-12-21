@@ -1,5 +1,9 @@
 # M7 benchmark report
 
+The [21 December laptop run](#passing-measurement) met the 30-minute
+publish target at 1,000 accepted/s, p95 34.13 ms and zero drops.
+Earlier runs below document the tuning history and failed measurements.
+
 Run date 16 December 2026, Asia/Jakarta. Runtime baseline d94e8df on dev,
 with M7 fixture and benchmark changes in the working tree. The application
 ran on Windows 11 with Go 1.27.5, k6 2.4.0, an AMD Ryzen 7 8845HS
@@ -645,3 +649,85 @@ waited. These counts measure contention and do not attribute individual
 request latency. The worker executed 155,576 success statements for
 1,829,959 deliveries. Repeating with isolated storage and a separate load
 generator would help distinguish storage contention from host scheduling.
+
+## 2026-12-21 laptop storage and endurance follow-up
+
+Both runs used the same Windows laptop with Docker Desktop on WSL2,
+temporarily set to 8 vCPUs and 6 GB. Linux k6 2.4.0 shared the VM with
+the Go fixture and PostgreSQL 18.7. The earlier Windows k6 result used
+4 GB and 48 API connections, so it cannot isolate the effect of RAM.
+The [Linux command](../../bench/README.md) uses 64 API connections,
+128 worker slots, 24 worker connections, a simulated normal receiver,
+one delivery per 1 KiB publish, 30 s warm-up and 1,800 s at 1,000/s.
+Both runs kept synchronous commit, full-page writes and fsync on.
+
+The Docker data disk was on D:. In a separate Windows probe, 512
+sequential 8 KiB writes with a flush to disk after each write took
+0.31/0.48 ms median/p95 on C: and 1.11/1.32 ms on D:. These probes
+exclude the VM and concurrent database workload. In a disposable
+PostgreSQL container, `pg_test_fsync -s 2` reported 1.359 ms for one
+8 KiB write with fdatasync and 1.189 ms for two. The corresponding
+open_datasync times were 1.378 and 3.015 ms. Kept fdatasync and the
+existing Docker disk location.
+
+The first [k6 run](results/20261221T025430.980381382-normal-k6.json)
+and [reconciliation](results/20261221T025430.980381382-normal-reconciliation.json)
+used 1 GB shared buffers and a 4 GB WAL target. The fixture exited 0
+but missed the goal at 993.186 accepted/s, p95 82.46 ms, p99 2,255.14 ms,
+12,264 drops and two measured errors. Active depth peaked at 14,366
+and oldest age at 16.324 s. All 1,817,734 committed events delivered.
+PostgreSQL recorded three checkpoints, 5,879 WAL bytes/event and mean
+WAL fsync of 6.214 ms. Available VM memory bottomed at 2,250 MiB.
+VM counters increased by 82,794 swap-out pages, 23,635 swap-in pages
+and 9,060 major faults. These are kernel-wide observations.
+
+At about 1.7 million events a generic plan for `DispatchEnabled` used
+`deliveries_expired_lease` with only the delivery ID as index condition.
+The in-flight predicate written as `IS NOT DISTINCT FROM` instead
+selected `deliveries_tenant_id_unique` on tenant and delivery IDs.
+Applied this equivalent check to both dispatch and signing lookups.
+The tenant, token, expiry and endpoint checks are unchanged. This
+planner choice can vary with statistics and PostgreSQL version.
+The second run also increased the WAL target to 8 GB, so end-to-end
+changes cannot be attributed to the SQL change alone.
+
+### Passing measurement
+
+[Linux k6 summary](results/20261221T032641.663506107-normal-k6.json)
+and [database reconciliation](results/20261221T032641.663506107-normal-reconciliation.json)
+record 1,800,000 HTTP 202 responses over 1,800 s (1,000/s), publish
+p50/p95/p99 13.74/34.13/92.40 ms, zero drops in either phase, zero
+measured 429s and zero other measured errors. Receiver end-to-end
+p95 was 83.71 ms. The fixture exited 0. Including warm-up, 1,829,999
+events committed and all delivered in 1,829,999 attempts with no dead
+or pending rows. The combined k6 202 count was six below the database
+count. Warm-up stops with zero grace, so in-flight requests may commit
+without a client observation. The measured phase had no shortfall.
+Delivery throughput including startup, warm-up and drain was 993.38/s.
+
+The 360 five-second queue samples had no sampling errors. Active depth
+started at 21 and ended at 26 with a fitted slope of +0.0067 deliveries/s.
+Oldest active age ended at 36 ms. The queue recovered under load.
+These are sampled peaks. A manual live query also saw 434 active rows
+and 31 about eleven seconds later.
+
+| Minutes | Mean active | Peak sampled active | Max oldest age (ms) | Mean WAL fsync (ms) |
+|---|---:|---:|---:|---:|
+| 0–5 | 24.95 | 61 | 109 | 3.36 |
+| 5–10 | 48.23 | 265 | 314 | 4.75 |
+| 10–15 | 70.27 | 215 | 225 | 10.48 |
+| 15–20 | 63.32 | 209 | 314 | 8.61 |
+| 20–25 | 41.35 | 354 | 203 | 5.04 |
+| 25–30 | 43.55 | 325 | 140 | 5.78 |
+
+WAL means use differences between the first and last counters in each
+block. Across load and drain, mean WAL fsync was 5.521 ms with two
+completed checkpoints and 5,679 WAL bytes per event. PostgreSQL CPU
+fell from 5,136 to 3,908 seconds. Mean `DispatchEnabled` shared block
+hits fell from 194.61 to 6.48 per call and execution time from 0.837
+to 0.047 ms. The VM had at least 2,692 MiB available at sample times,
+31,190 swap-out pages, 5,128 swap-in pages and 5,761 major faults.
+The larger WAL target requires disk headroom. This single successful
+local run covers synthetic traffic on a shared laptop. It does not
+establish performance for real HTTPS endpoints or the restored 2-vCPU,
+4 GB WSL configuration.

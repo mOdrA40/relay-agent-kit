@@ -12,24 +12,26 @@ import (
 // Counters are cumulative. Differences between successive samples describe
 // activity between observations, which can be wider than a single tick.
 type benchIntervalSample struct {
-	ElapsedMS          int64   `json:"elapsed_ms"`
-	WALBytes           int64   `json:"wal_bytes"`
-	WALWrites          int64   `json:"wal_writes"`
-	WALWriteMS         float64 `json:"wal_write_ms"`
-	WALFsyncs          int64   `json:"wal_fsyncs"`
-	WALFsyncMS         float64 `json:"wal_fsync_ms"`
-	WorkerAcquires     int64   `json:"worker_acquires"`
-	WorkerWaitAcquires int64   `json:"worker_wait_acquires"`
-	WorkerWaitMS       float64 `json:"worker_wait_ms"`
-	ClaimCalls         int64   `json:"claim_calls"`
-	ClaimExecMS        float64 `json:"claim_exec_ms"`
-	FinishCalls        int64   `json:"finish_calls"`
-	ReceiverSuccesses  int     `json:"receiver_successes"`
+	Host               *benchHostResources `json:"linux_host,omitempty"`
+	ElapsedMS          int64               `json:"elapsed_ms"`
+	WALBytes           int64               `json:"wal_bytes"`
+	WALWrites          int64               `json:"wal_writes"`
+	WALWriteMS         float64             `json:"wal_write_ms"`
+	WALFsyncs          int64               `json:"wal_fsyncs"`
+	WALFsyncMS         float64             `json:"wal_fsync_ms"`
+	WorkerAcquires     int64               `json:"worker_acquires"`
+	WorkerWaitAcquires int64               `json:"worker_wait_acquires"`
+	WorkerWaitMS       float64             `json:"worker_wait_ms"`
+	ClaimCalls         int64               `json:"claim_calls"`
+	ClaimExecMS        float64             `json:"claim_exec_ms"`
+	FinishCalls        int64               `json:"finish_calls"`
+	ReceiverSuccesses  int                 `json:"receiver_successes"`
 }
 
 func sampleBenchInterval(ctx context.Context, db, workerPool *pgxpool.Pool, elapsed time.Duration) (benchIntervalSample, error) {
 	pool := workerPool.Stat()
 	sample := benchIntervalSample{
+		Host:               sampleBenchHostResources(),
 		ElapsedMS:          elapsed.Milliseconds(),
 		WorkerAcquires:     pool.AcquireCount(),
 		WorkerWaitAcquires: pool.EmptyAcquireCount(),

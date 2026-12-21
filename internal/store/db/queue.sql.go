@@ -106,7 +106,7 @@ SELECT e.enabled
 FROM deliveries d
 JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
 WHERE d.tenant_id = $1 AND d.id = $2
-  AND d.state = 'in_flight' AND d.lease_token = $3
+  AND d.state IS NOT DISTINCT FROM 'in_flight' AND d.lease_token = $3
   AND least(d.lease_expires_at, d.expires_at) >
       clock_timestamp() + $4::bigint * interval '1 millisecond'
 `
@@ -342,7 +342,7 @@ FROM deliveries d
 JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
 WHERE d.tenant_id = $1 AND d.id = $2
   AND d.event_id = $3 AND d.endpoint_id = $4
-  AND d.state = 'in_flight' AND d.lease_token = $5
+  AND d.state IS NOT DISTINCT FROM 'in_flight' AND d.lease_token = $5
   AND e.enabled AND least(d.lease_expires_at, d.expires_at) >
       clock_timestamp() + $6::bigint * interval '1 millisecond'
 `

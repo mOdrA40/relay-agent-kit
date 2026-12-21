@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -69,7 +70,9 @@ func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetw
 		command = append(command, "-c", "shared_preload_libraries=pg_stat_statements",
 			"-c", "track_io_timing=on", "-c", "track_wal_io_timing=on")
 		if benchNumber(t, "RELAY_BENCH_SUSTAINED_DB", 0, 0, 1) == 1 {
-			command = append(command, "-c", "shared_buffers=512MB", "-c", "max_wal_size=4GB",
+			buffers := benchNumber(t, "RELAY_BENCH_SHARED_BUFFERS_MB", 512, 128, 2048)
+			walGB := benchNumber(t, "RELAY_BENCH_MAX_WAL_GB", 4, 1, 16)
+			command = append(command, "-c", "shared_buffers="+strconv.Itoa(buffers)+"MB", "-c", "max_wal_size="+strconv.Itoa(walGB)+"GB",
 				"-c", "checkpoint_timeout=10min", "-c", "wal_compression=lz4",
 				"-c", "wal_init_zero=off", "-c", "wal_sync_method=fdatasync",
 				"-c", "commit_delay=1000", "-c", "commit_siblings=1")
