@@ -140,7 +140,7 @@ func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetw
 	}
 	var logs bytes.Buffer
 	for i := 0; i < 2; i++ {
-		if run(ctx, []string{"migrate", "--local-grants"}, dsn, slog.New(slog.NewTextHandler(&logs, nil))) != 0 {
+		if run(ctx, []string{"migrate", "--local-grants"}, dsn, "", slog.New(slog.NewTextHandler(&logs, nil))) != 0 {
 			t.Fatal("migration failed")
 		}
 	}
@@ -172,7 +172,7 @@ func TestTenantAccess(t *testing.T) {
 			t.Fatal("CLI parse")
 		}
 		var out bytes.Buffer
-		err := manage(ctx, c, admin, &out)
+		err := manage(ctx, c, admin, master, &out)
 		if ok {
 			requireOK(t, err)
 		} else if err == nil || out.Len() != 0 {

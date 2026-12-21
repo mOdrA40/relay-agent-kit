@@ -1,5 +1,15 @@
 # Verification strategy
 
+M8 runs as part of `make test-integration`. The standard Compose harness
+checks the production service profiles, rejects an empty deny list and
+exercises the operator grant script in a rolled-back transaction. The
+TLS fixture copies the standard binaries to a PostgreSQL container with
+no external network and a fresh cluster on temporary storage. It checks
+hostname mismatch, rejection of local grant mode, migration, admin access,
+unsafe role defaults, TLS sessions, readiness and shutdown. It does not
+send a webhook or exercise the operator's ingress or firewall. Unit tests
+cover secret sources, redaction, file bounds, role and URL validation.
+
 M7 extends the Compose smoke test through publish, delivery success, retry,
 dead state, replay, SIGKILL and recovery. Run `make test-fuzz` for bounded
 fuzzing and use the [release matrix](release/verification.md) for evidence.

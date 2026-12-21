@@ -1,4 +1,8 @@
-# Operations runbook (implementation target)
+# Operations runbook
+
+For production, use the [M8 deployment procedure](PRODUCTION.md).
+The direct credential environment variables and local grants below apply
+to development. Production requires role-specific credential files.
 
 ## M6 local upgrade
 
@@ -91,7 +95,7 @@ firewall. Egress rules are deployment-specific and are not verified by local CI.
 Run the local grant step on upgrade to grant access to the signing columns, or
 apply equivalent grants in a separately managed deployment. Provision a
 dedicated, least-privilege database login for the dispatch process. Inject its
-`DATABASE_URL`, `RELAY_MASTER_KEY_B64` and `RELAY_MASTER_KEY_ID` via private
+`DATABASE_URL_FILE`, `RELAY_MASTER_KEY_B64_FILE` and `RELAY_MASTER_KEY_ID` via private
 deployment configuration. Start `relay-worker dispatch` explicitly after
 provisioning. The local Compose worker stays on its internal network and the
 `relay_worker` role remains NOLOGIN there. Readiness on the private listener

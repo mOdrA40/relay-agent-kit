@@ -16,6 +16,17 @@ dc() {
   docker compose --env-file .env.example -p "$project" -f compose.yaml -f compose.test.yaml "$@"
 }
 dc config -q
+production_config() {
+  docker compose --env-file deploy/production.env.example -f compose.production.yaml "$@" config --services
+}
+services=$(production_config | tr -d '\r' | sort)
+test "$services" = "$(printf 'api\nmigrate')"
+services=$(production_config --profile dispatch --profile admin | tr -d '\r' | sort)
+test "$services" = "$(printf 'admin\napi\nmigrate\nworker')"
+if RELAY_EGRESS_DENY_CIDRS='' production_config --profile dispatch >/dev/null 2>&1; then
+  echo 'Production accepted an empty egress policy' >&2
+  exit 1
+fi
 fixture="${project}-fixture"
 fixture_image="${project}-worker-fixture:m7"
 cleanup_test() {
@@ -127,6 +138,8 @@ END $$;
 SQL
 echo 'Backup restore verified queued fixture, migration metadata, role grants and tenant isolation'
 
+. tests/integration/m8-grants.sh
+sh tests/integration/m8-tls.sh "$(dc ps -q api)" "$(docker inspect -f '{{.Image}}' "$(dc ps -q postgres)")"
 dc pause postgres
 dc exec -T api /bin/relay-api healthcheck
 if dc exec -T api /bin/relay-api readycheck >/dev/null 2>&1; then

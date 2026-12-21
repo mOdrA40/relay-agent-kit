@@ -1,0 +1,114 @@
+# Standalone deployment. Do not merge with the local development file.
+name: relay-production
+
+x-relay: &relay
+  image: ${RELAY_IMAGE:?supply a verified Relay image pinned by digest}
+  pull_policy: never
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 40s
+
+x-runtime: &runtime
+  RELAY_ENV: production
+  RELAY_LOG_LEVEL: ${RELAY_LOG_LEVEL:-info}
+  RELAY_MASTER_KEY_B64_FILE: /run/secrets/master_key
+  RELAY_MASTER_KEY_ID: ${RELAY_MASTER_KEY_ID:?set the master key ID}
+
+x-server: &server
+  <<: *runtime
+  RELAY_METRICS_ADDR: "127.0.0.1:9090"
+  RELAY_DB_TIMEOUT: ${RELAY_DB_TIMEOUT:-5s}
+
+services:
+  migrate:
+    <<: *relay
+    command: ["/bin/relay-admin", "migrate"]
+    restart: "no"
+    environment:
+      RELAY_ENV: production
+      DATABASE_URL_FILE: /run/secrets/migrate_db
+    secrets: [migrate_db, db_ca]
+
+  api:
+    <<: *relay
+    command: ["/bin/relay-api"]
+    restart: "on-failure:3"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *server
+      DATABASE_URL_FILE: /run/secrets/api_db
+      RELAY_DB_MAX_CONNS: ${RELAY_API_DB_MAX_CONNS:-20}
+      RELAY_HTTP_ADDR: "0.0.0.0:8080"
+    secrets: [api_db, db_ca, master_key]
+    # The trusted host reverse proxy terminates inbound TLS.
+    ports:
+      - target: 8080
+        published: "${RELAY_API_PORT:-8080}"
+        host_ip: 127.0.0.1
+        protocol: tcp
+    healthcheck:
+      test: ["CMD", "/bin/relay-api", "readycheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  worker:
+    <<: *relay
+    profiles: [dispatch]
+    command: ["/bin/relay-worker", "dispatch"]
+    restart: "on-failure:3"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [egress]
+    environment:
+      <<: *server
+      DATABASE_URL_FILE: /run/secrets/worker_db
+      RELAY_DB_MAX_CONNS: ${RELAY_WORKER_DB_MAX_CONNS:-20}
+      RELAY_WORKER_CONCURRENCY: ${RELAY_WORKER_CONCURRENCY:-16}
+      RELAY_HTTP_TIMEOUT: ${RELAY_HTTP_TIMEOUT:-10s}
+      RELAY_LEASE_TTL: ${RELAY_LEASE_TTL:-30s}
+      RELAY_POLL_INTERVAL: ${RELAY_POLL_INTERVAL:-250ms}
+      RELAY_EGRESS_DENY_CIDRS: ${RELAY_EGRESS_DENY_CIDRS:?set organization deny prefixes}
+    secrets: [worker_db, db_ca, master_key]
+    healthcheck:
+      test: ["CMD", "/bin/relay-worker", "readycheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  admin:
+    <<: *relay
+    profiles: [admin]
+    entrypoint: ["/bin/relay-admin"]
+    restart: "no"
+    logging:
+      driver: none
+    environment:
+      <<: *runtime
+      DATABASE_URL_FILE: /run/secrets/admin_db
+    secrets: [admin_db, db_ca, master_key]
+
+networks:
+  # The operator must apply and verify the firewall before enabling dispatch.
+  egress:
+    external: true
+    name: ${RELAY_EGRESS_NETWORK:?supply an existing restricted worker network}
+
+secrets:
+  migrate_db:
+    file: ${RELAY_MIGRATE_DB_FILE:?set the migration DSN file path}
+  api_db:
+    file: ${RELAY_API_DB_FILE:?set the API DSN file path}
+  worker_db:
+    file: ${RELAY_WORKER_DB_FILE:?set the worker DSN file path}
+  admin_db:
+    file: ${RELAY_ADMIN_DB_FILE:?set the admin DSN file path}
+  db_ca:
+    file: ${RELAY_DB_CA_FILE:?set the database CA file path}
+  master_key:
+    file: ${RELAY_MASTER_KEY_B64_FILE:?set the master key file path}

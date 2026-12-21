@@ -26,15 +26,33 @@ func main() {
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Getenv("DATABASE_URL"), logger)
+	code := execute(ctx, os.Args[1:], os.Getenv, logger)
 	stop()
 	os.Exit(code)
+}
+
+func execute(ctx context.Context, args []string, get func(string) string, logger *slog.Logger) int {
+	role := "relay_admin"
+	if len(args) > 0 && args[0] == "migrate" {
+		role = "relay_migrate"
+		if get("RELAY_ENV") == "production" && len(args) != 1 {
+			logger.Error("production migrations do not accept local options")
+			return 2
+		}
+	}
+	rotate := len(args) >= 2 && args[0] == "endpoint" && args[1] == "rotate-secret"
+	dsn, master, err := config.Secrets(get, role, rotate)
+	if err != nil {
+		logger.Error("invalid admin secret configuration")
+		return 2
+	}
+	return run(ctx, args, dsn, master, logger)
 }
 
 //go:embed grants.sql
 var grants string
 
-func run(parent context.Context, args []string, dsn string, log *slog.Logger) int {
+func run(parent context.Context, args []string, dsn, master string, log *slog.Logger) int {
 	local := len(args) == 2 && args[0] == "migrate" && args[1] == "--local-grants"
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
@@ -47,7 +65,7 @@ func run(parent context.Context, args []string, dsn string, log *slog.Logger) in
 			log.Error("invalid admin command or missing terminal for secret output")
 			return 2
 		}
-		if err := manage(ctx, c, dsn, os.Stdout); err != nil {
+		if err := manage(ctx, c, dsn, master, os.Stdout); err != nil {
 			log.Error("admin operation failed")
 			return 1
 		}

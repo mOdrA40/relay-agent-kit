@@ -1,5 +1,11 @@
 # Threat model and security requirements
 
+The [M8 production profile](runbooks/PRODUCTION.md) requires mounted
+credential files, per-role verified database TLS and explicit dispatch
+network policy. The legacy direct environment variables below are for
+local operation. Access to the Docker daemon, configuration and secret
+mounts is privileged. Only operators may select modes or override commands.
+
 Assets: API keys, endpoint signing keys, event payloads, DB, internal network, delivery integrity. Threat actors: malicious authenticated tenants, unauthenticated clients, hostile endpoint/DNS, compromised worker or operator. MVP assumes trusted host/admin and restricted DB; not a hardened multi-region SaaS.
 
 ## Outbound policy (critical)

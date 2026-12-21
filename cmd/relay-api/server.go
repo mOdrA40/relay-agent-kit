@@ -41,7 +41,11 @@ func start(parent context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	vault, err := webhook.NewVault(os.Getenv("RELAY_MASTER_KEY_B64"), os.Getenv("RELAY_MASTER_KEY_ID"))
+	dsn, master, err := config.Secrets(os.Getenv, "relay_api", true)
+	if err != nil {
+		return err
+	}
+	vault, err := webhook.NewVault(master, os.Getenv("RELAY_MASTER_KEY_ID"))
 	if err != nil {
 		return err
 	}
@@ -50,7 +54,11 @@ func start(parent context.Context, logger *slog.Logger) error {
 		return err
 	}
 	defer func() { _ = probeListener.Close() }()
-	pool, err := store.Open(parent, os.Getenv("DATABASE_URL"), dbConfig.Timeout, dbConfig.MaxConns)
+	open := store.Open
+	if os.Getenv("RELAY_ENV") == "production" {
+		open = store.OpenProduction
+	}
+	pool, err := open(parent, dsn, dbConfig.Timeout, dbConfig.MaxConns)
 	if err != nil {
 		return err
 	}

@@ -20,6 +20,7 @@ func TestDeniedPrefixes(t *testing.T) {
 
 func TestWorkerSettings(t *testing.T) {
 	for _, fields := range []map[string]string{
+		{"RELAY_ENV": "production"},
 		{"RELAY_WORKER_CONCURRENCY": "0"},
 		{"RELAY_LEASE_TTL": "15s"},
 		{"RELAY_HTTP_TIMEOUT": "11s"},

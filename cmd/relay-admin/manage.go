@@ -48,7 +48,7 @@ func parse(args []string, terminal bool) (command, bool) {
 
 // Secret-bearing commands require a terminal before opening a transaction.
 // Only write to the terminal after the corresponding database commit.
-func manage(ctx context.Context, c command, dsn string, out io.Writer) error {
+func manage(ctx context.Context, c command, dsn, master string, out io.Writer) error {
 	pool, err := store.Open(ctx, dsn, 5*time.Second, 2)
 	if err != nil {
 		return fmt.Errorf("open admin pool: %w", err)
@@ -74,7 +74,7 @@ func manage(ctx context.Context, c command, dsn string, out io.Writer) error {
 	case "key revoke":
 		return s.RevokeKey(ctx, c.tenant, c.id)
 	case "endpoint rotate-secret":
-		vault, err := webhook.NewVault(os.Getenv("RELAY_MASTER_KEY_B64"), os.Getenv("RELAY_MASTER_KEY_ID"))
+		vault, err := webhook.NewVault(master, os.Getenv("RELAY_MASTER_KEY_ID"))
 		if err != nil {
 			return err
 		}

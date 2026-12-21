@@ -1,6 +1,6 @@
 # Relay — Reliable Webhook Delivery Platform
 
-M6 menambahkan log JSON, metrik Prometheus privat, dan cleanup yang memakai dry-run secara default. Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Gunakan perintah worker `dispatch` hanya di lingkungan yang menerapkan pembatasan egress sesuai [runbook](docs/runbooks/OPERATIONS.md).
+Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Untuk staging dan produksi, gunakan [panduan produksi M8](docs/runbooks/PRODUCTION.md) dan [Compose terpisah](compose.production.yaml). Siapkan PostgreSQL dengan TLS, file kredensial per role, proxy TLS dan firewall egress sebelum mengaktifkan pengiriman. [ADR-0002](docs/adr/0002-production.md) menjelaskan batas tanggung jawab operator.
 
 ## Menjalankan Relay secara lokal
 

@@ -41,7 +41,7 @@ func TestRunRejectsInvalidInput(t *testing.T) {
 			var buf bytes.Buffer
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
-			got := run(ctx, tc.args, tc.url, slog.New(slog.NewTextHandler(&buf, nil)))
+			got := run(ctx, tc.args, tc.url, "", slog.New(slog.NewTextHandler(&buf, nil)))
 			if got != tc.want {
 				t.Fatalf("exit code = %d, want %d", got, tc.want)
 			}

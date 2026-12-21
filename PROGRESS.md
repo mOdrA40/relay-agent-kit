@@ -1,6 +1,6 @@
 # Implementation progress
 
-Status as of 2026-12-21: M7.1 completed the [signed matrix](docs/release/benchmark.md#m71-signed-matrix). All three normal 1 KiB single-endpoint runs met the two-minute publish target. Local Compose remains health-only for the worker.
+Status as of 2026-12-21: M8 adds a separate [production profile](docs/runbooks/PRODUCTION.md). Local Compose remains health-only for the worker. Target infrastructure verification is still required before customer traffic.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
@@ -12,6 +12,7 @@ Status as of 2026-12-21: M7.1 completed the [signed matrix](docs/release/benchma
 | M5 Retry + replay + quotas | PASS | Linux make check, PostgreSQL 18.7 race and Compose integration passed |
 | M6 Observability + operational hardening | PASS | Linux make check, PostgreSQL race integration and Compose restore rehearsal passed |
 | M7 Verification + release | PASS (local gates) | T01–T22 and 144 signed runs. Capacity limits and the staging decision are recorded below. |
+| M8 Production configuration | PASS (local gates) | File secrets, roles, TLS, isolated dispatch and regression checks. Site controls pending. |
 
 ## Evidence log (append, do not fabricate)
 
@@ -164,3 +165,10 @@ Status as of 2026-12-21: M7.1 completed the [signed matrix](docs/release/benchma
 - Of 29,874,670 expected deliveries across disposable databases, 18,389,155 succeeded and 11,485,515 remained active across 51 tests after bounded drain. Zero dead rows and duplicate receipts observed. k6 dropped 16,546 measurement iterations across the whole matrix. Restored WSL byte-for-byte (SHA-256 match) and verified Docker at 2 vCPUs with 4 GB configured.
 - Clean index export on Linux passed `make check`, tagged benchmark race tests, vet, lint and govulncheck with exit 0. Windows PostgreSQL integration for relay-admin passed in 73.764s.
 - Windows `mingw32-make test-integration` exited 0 including Compose lifecycle, SIGKILL recovery (7s with fixture lease advancement) and restore. Linux PostgreSQL integration race exited 0 (78.154s). Windows `mingw32-make test-fuzz` exited 0. No known open critical/high findings within the reviewed scope. GO for controlled staging preparation. NO-GO for production until target-network egress, HTTPS, secrets, capacity and whole-instance recovery are verified. No remote CI, push, deployment or public traffic.
+
+### 2026-12-21 — M8 production configuration and security hardening
+
+- Began on dev at `551eb7b`. Added M8 to PLAN.md and [ADR-0002](docs/adr/0002-production.md). A standalone Compose manifest uses separate file-backed role credentials, an external PostgreSQL and opt-in dispatch on an operator-managed network. The existing local worker remains health-only. No new dependency, migration, queue or public API change.
+- Production requires explicit role URLs, verified TLS, restricted secret files and a configured worker deny list. New API and worker connections check role identity, privilege boundaries, TLS and durability. The production grant script reuses reviewed column permissions and rejects unsafe role configurations and selected excessive grants. [Operator rollout and rollback](docs/runbooks/PRODUCTION.md)
+- The initial lint run reported QF1001 and the first TLS harness could not find binaries copied into a tmpfs mount. Simplified hostname validation and extracted the binary stream inside the container. Repeated with the corrected staged sources. Linux `make check`, tagged race checks, vet, lint and govulncheck exited 0. Windows `mingw32-make test-integration` exited 0 including PostgreSQL 18.7 (relay-admin 114.638s), Compose, SIGKILL recovery (6s with fixture lease advancement), backup restore and grants. Network-isolated PostgreSQL TLS rehearsal verified wrong hostname and local grant refusal, rejection of asynchronous commit and schema CREATE, migration, admin tenant creation, API and dispatch readiness and graceful shutdown.
+- Linux PostgreSQL integration race exited 0 (92.252s). Windows `mingw32-make test-fuzz` exited 0. The 144-run performance matrix was excluded by request. No remote CI, external webhook, push or deployment. Staging still needs operator verification of actual image digest, ingress TLS, secret mounts, DNS and firewall rules, signed HTTPS capacity and full-instance recovery before admitting customers.

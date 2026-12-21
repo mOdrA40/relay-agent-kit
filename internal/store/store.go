@@ -59,12 +59,44 @@ func poolConfig(dsn string, timeout time.Duration, maxConns int32) (*pgxpool.Con
 }
 
 func Open(ctx context.Context, dsn string, timeout time.Duration, maxConns int32) (*pgxpool.Pool, error) {
+	return openPool(ctx, dsn, timeout, maxConns, nil)
+}
+
+// OpenProduction checks every new API or worker connection, including
+// replacements after failover. The caller has already enforced verify-full.
+func OpenProduction(ctx context.Context, dsn string, timeout time.Duration, maxConns int32) (*pgxpool.Pool, error) {
+	return openPool(ctx, dsn, timeout, maxConns, checkProductionSession)
+}
+
+func checkProductionSession(parent context.Context, conn *pgx.Conn) error {
+	ctx, cancel := context.WithTimeout(parent, conn.Config().ConnectTimeout)
+	defer cancel()
+	const query = `SELECT current_user = session_user AND current_user = $1
+		AND current_setting('fsync') = 'on'
+		AND current_setting('full_page_writes') = 'on'
+		AND current_setting('synchronous_commit') IN ('on','local','remote_write','remote_apply')
+		AND NOT pg_is_in_recovery()
+		AND EXISTS (SELECT FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
+		AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+		AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid)
+		AND NOT has_database_privilege(current_database(), 'CREATE')
+		AND NOT has_schema_privilege('public', 'CREATE')
+		FROM pg_roles r WHERE rolname = current_user`
+	var ok bool
+	if err := conn.QueryRow(ctx, query, conn.Config().User).Scan(&ok); err != nil || !ok {
+		return errors.New("unsafe production database session")
+	}
+	return nil
+}
+
+func openPool(ctx context.Context, dsn string, timeout time.Duration, maxConns int32, afterConnect func(context.Context, *pgx.Conn) error) (*pgxpool.Pool, error) {
 	cfg, err := poolConfig(dsn, timeout, maxConns)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	cfg.AfterConnect = afterConnect
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, errors.New("cannot initialize database pool")

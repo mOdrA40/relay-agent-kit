@@ -35,6 +35,9 @@ func deniedPrefixes(raw string) ([]netip.Prefix, error) {
 
 func workerSettings(get func(string) string) (worker.Config, config.Database, error) {
 	cfg := worker.DefaultConfig()
+	if get("RELAY_ENV") == "production" && get("RELAY_EGRESS_DENY_CIDRS") == "" {
+		return cfg, config.Database{}, errors.New("production dispatch requires organization deny prefixes")
+	}
 	dbConfig, err := config.DB(get)
 	if err != nil {
 		return cfg, dbConfig, err
@@ -77,7 +80,11 @@ func dispatch(parent context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	vault, err := webhook.NewVault(os.Getenv("RELAY_MASTER_KEY_B64"), os.Getenv("RELAY_MASTER_KEY_ID"))
+	dsn, master, err := config.Secrets(os.Getenv, "relay_worker", true)
+	if err != nil {
+		return err
+	}
+	vault, err := webhook.NewVault(master, os.Getenv("RELAY_MASTER_KEY_ID"))
 	if err != nil {
 		return err
 	}
@@ -86,7 +93,11 @@ func dispatch(parent context.Context, logger *slog.Logger) error {
 		return err
 	}
 	defer func() { _ = listener.Close() }()
-	pool, err := store.Open(parent, os.Getenv("DATABASE_URL"), cfg.DBTimeout, dbConfig.MaxConns)
+	open := store.Open
+	if os.Getenv("RELAY_ENV") == "production" {
+		open = store.OpenProduction
+	}
+	pool, err := open(parent, dsn, cfg.DBTimeout, dbConfig.MaxConns)
 	if err != nil {
 		return err
 	}
