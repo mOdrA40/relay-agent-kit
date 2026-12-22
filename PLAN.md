@@ -14,6 +14,7 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 | M7 | Fault tests & release | 3–5 days | M6 |
 | M8 | Production configuration and security hardening | local verification | M7.1 |
 | M9 | Isolated HTTPS staging | local verification | M8 |
+| M10 | Monitoring, backup and disaster recovery | local verification | M9 |
 
 ## M0 — Foundation
 - Inspect installed Go, Docker, OS, git. Establish module, separate `cmd/relay-api`, `cmd/relay-worker`, `cmd/relay-admin` (CLI for bootstrap/migrations). Health endpoints only; no false readiness.
@@ -60,6 +61,11 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Follow [ADR-0003](docs/adr/0003-local-https-staging.md). Exercise a TLS reverse proxy, release API, TLS PostgreSQL, worker, production signer and HTTPS receiver using only synthetic data on an isolated laptop.
 - Require verified TLS in both directions, exact persisted webhook bytes, independent signature checks, stable IDs across retries, idempotent publishing, 503 recovery, no redirect following, blocked DNS and invalid certificate rejection. Reconcile durable events, delivery states, attempts and receiver observations.
 - Keep all routing substitutes test-only. Require clean shutdown, regression, integration, race and security checks. No external deployment, public traffic, production authorization or repeated M7 load matrix.
+
+## M10 — Monitoring, backup and disaster recovery
+- Follow [ADR-0004](docs/adr/0004-recovery.md). Validate private API and worker scrapes, actionable alert rules and a dashboard. Add encrypted logical backups with an independent integrity receipt, a success timestamp and a guarded empty-database restore.
+- Rehearse source shutdown and restore into a newly initialized PostgreSQL cluster with new role credentials. Verify schema, grants, pending work, attempts, idempotency, original bytes, signing key recovery, probe behavior and signed HTTPS delivery. Reject altered archives, wrong keys and populated targets. Record observed recovery timings and data outside the snapshot.
+- Run monitoring checks, recovery, correctness, integration, race, fuzz and security gates locally. No customer data, external alerts, deployment, production schedule activation, destructive restore or benchmark matrix. Verify off-host retention, notification routing and representative recovery objectives separately.
 
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

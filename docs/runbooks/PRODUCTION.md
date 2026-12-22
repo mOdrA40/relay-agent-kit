@@ -4,6 +4,8 @@ Use [ADR-0002](../adr/0002-production.md) and the standalone
 [production Compose file](../../compose.production.yaml). Run commands from
 the repository root on a secured Linux host. This is an operator procedure.
 Do not combine the file with the local Compose stack.
+Before accepting traffic, follow the [monitoring and recovery runbook](RECOVERY.md)
+and verify alert delivery, independent backup custody and a timed restore.
 
 ## Configuration before startup
 

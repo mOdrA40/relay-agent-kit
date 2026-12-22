@@ -42,6 +42,10 @@ or configuration changes. Repeat bounded runs when needed.
 
 ## Backup and restore rehearsal
 
+Use the [M10 recovery runbook](RECOVERY.md) for encrypted archives,
+monitoring, instance replacement and restore into an empty database.
+The original same-cluster test below remains a separate regression check.
+
 The Compose integration test takes a custom-format logical backup with
 `pg_dump` inside the disposable PostgreSQL container and restores it with
 `pg_restore --exit-on-error --single-transaction` into a separate empty

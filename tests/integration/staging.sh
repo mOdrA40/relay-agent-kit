@@ -7,4 +7,4 @@ test -n "$pg"
 image=$(docker build -q .)
 api=$(docker create --network none "$image")
 trap 'docker container rm "$api" >/dev/null' EXIT
-sh tests/integration/m8-tls.sh "$api" "$pg"
+sh tests/integration/m8-tls.sh "$api" "$pg" "${1:-staging}"

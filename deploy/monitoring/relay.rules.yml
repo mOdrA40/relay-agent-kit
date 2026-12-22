@@ -1,0 +1,52 @@
+groups:
+  - name: relay
+    interval: 1m
+    rules:
+      - alert: RelayTargetDown
+        expr: up{job=~"relay-api|relay-worker|relay-node"} == 0 or absent(up{job="relay-api"}) or absent(up{job="relay-worker"}) or absent(up{job="relay-node"})
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Check private scrape routing, liveness and readiness.
+      - alert: RelayQueueStatsUnavailable
+        expr: relay_delivery_queue_stats_up{job="relay-worker"} == 0 or (up{job="relay-worker"} == 1 unless on(job,instance) relay_delivery_queue_stats_up{job="relay-worker"})
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Check worker dispatch mode, database access and queue query latency.
+      - alert: RelayQueueLag
+        expr: max(relay_delivery_oldest_due_seconds{job="relay-worker"}) > 60
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Inspect worker saturation, retries and destination latency before raising admission.
+      - alert: RelayDatabaseErrors
+        expr: sum by (job) (increase(relay_db_errors_total{job=~"relay-api|relay-worker"}[5m])) >= 3
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: Check PostgreSQL availability, permissions and connection pool waits.
+      - alert: RelayPermanentFailures
+        expr: sum(increase(relay_delivery_attempts_total{job="relay-worker",outcome="permanent"}[5m])) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: Inspect failed deliveries and endpoint policy before replay.
+      - alert: RelayPublishLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(relay_http_request_duration_seconds_bucket{job="relay-api",route="/v1/events",method="POST",status_class="2xx"}[5m]))) > 0.1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Check API database waits, disk latency and offered load.
+      - alert: RelayBackupOverdue
+        expr: time() - relay_backup_last_success_timestamp_seconds{job="relay-node"} > 93600 or relay_backup_last_success_timestamp_seconds{job="relay-node"} > time() + 300 or (up{job="relay-node"} == 1 unless on(job,instance) relay_backup_last_success_timestamp_seconds{job="relay-node"})
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Check the backup schedule, clock and textfile collector. Verify archives before recovery.
+      - alert: RelayStorageLow
+        expr: node_filesystem_avail_bytes{job="relay-node",fstype!~"tmpfs|overlay|squashfs|ramfs"} / node_filesystem_size_bytes{job="relay-node"} < 0.15
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Check database, WAL and backup storage. Expand capacity before deleting any archives.

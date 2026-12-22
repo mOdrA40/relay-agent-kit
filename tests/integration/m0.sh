@@ -139,7 +139,7 @@ SQL
 echo 'Backup restore verified queued fixture, migration metadata, role grants and tenant isolation'
 
 . tests/integration/m8-grants.sh
-sh tests/integration/m8-tls.sh "$(dc ps -q api)" "$(docker inspect -f '{{.Image}}' "$(dc ps -q postgres)")"
+sh tests/integration/m8-tls.sh "$(dc ps -q api)" "$(docker inspect -f '{{.Image}}' "$(dc ps -q postgres)")" recovery
 dc pause postgres
 dc exec -T api /bin/relay-api healthcheck
 if dc exec -T api /bin/relay-api readycheck >/dev/null 2>&1; then

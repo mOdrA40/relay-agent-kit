@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+  evaluation_interval: 1m
+
+rule_files:
+  - relay.rules.yml
+
+scrape_configs:
+  - job_name: relay-api
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+  - job_name: relay-worker
+    static_configs:
+      - targets: ["127.0.0.1:9091"]
+  - job_name: relay-node
+    static_configs:
+      - targets: ["127.0.0.1:9100"]

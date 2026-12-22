@@ -1,5 +1,20 @@
 # Verification strategy
 
+## M10 monitoring and independent cluster restore
+
+Run `make monitoring-check` and `make recovery` on Linux or their
+`mingw32-make` equivalents on Windows. The latter includes M8 and M9.
+CI runs the alert tests and includes recovery in `make test-integration`.
+The recovery rehearsal starts an isolated Prometheus sharing the
+fixture's network namespace to verify live API and worker metrics.
+It verifies a failed dump leaves the last success metric unchanged.
+The synthetic source stops and a fresh cluster must have a different
+system identifier. A committed post-backup marker must be absent.
+The original queued event must retain its ID, exact bytes and key.
+After the signed confirmation, the combined fixture must contain two
+events, seven terminal deliveries and eight attempts. See the
+[runbook](runbooks/RECOVERY.md) for negative cases and timing boundaries.
+
 ## M9 local HTTPS staging
 
 Run `make staging` from the repository root with GNU Make, a POSIX shell,

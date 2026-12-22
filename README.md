@@ -2,6 +2,18 @@
 
 Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Untuk staging dan produksi, gunakan [panduan produksi M8](docs/runbooks/PRODUCTION.md) dan [Compose terpisah](compose.production.yaml). Siapkan PostgreSQL dengan TLS, file kredensial per role, proxy TLS dan firewall egress sebelum mengaktifkan pengiriman. [ADR-0002](docs/adr/0002-production.md) menjelaskan batas tanggung jawab operator.
 
+## Monitoring dan pemulihan di laptop
+
+Jalankan `make monitoring-check` untuk memeriksa aturan Prometheus dan
+`make recovery` untuk menguji backup terenkripsi serta pemulihan ke
+cluster PostgreSQL baru. Di Windows gunakan `mingw32-make` dengan Git Bash
+di PATH. Tes memakai data sintetis dan memeriksa pengiriman HTTPS dari
+antrean setelah restore. Tes tidak memasang jadwal backup atau menyentuh
+database milik pengguna.
+
+Lihat [runbook M10](docs/runbooks/RECOVERY.md), [aturan alert](deploy/monitoring/),
+[dashboard Grafana](deploy/dashboards/) dan [ADR-0004](docs/adr/0004-recovery.md).
+
 ## Staging HTTPS di laptop
 
 Jalankan `make staging` dari root proyek dengan Docker Linux, GNU Make dan

@@ -4,11 +4,19 @@ set -eu
 export MSYS_NO_PATHCONV=1
 api=$1
 pg_image=$2
+mode=$3
+case "$mode" in staging|recovery) ;; *) exit 2 ;; esac
 stage_image=$(docker build -q --target staging-tests .)
 stage=$(docker create --network none "$stage_image")
 trap 'docker container rm "$stage" >/dev/null' EXIT
-tls=$(docker run --rm -d --network none --user postgres --tmpfs /tmp:rw,exec,mode=1777 --entrypoint sleep "$pg_image" 180)
-trap 'docker stop -t 1 "$tls" >/dev/null 2>&1 || true; docker container rm "$stage" >/dev/null' EXIT
+tls=$(docker run --rm -d --network none --user postgres --tmpfs /tmp:rw,exec,mode=1777 --entrypoint sleep "$pg_image" 300)
+monitor=''
+cleanup_staging() {
+  if test -n "$monitor"; then docker stop -t 3 "$monitor" >/dev/null 2>&1 || true; fi
+  docker stop -t 1 "$tls" >/dev/null 2>&1 || true
+  docker container rm "$stage" >/dev/null
+}
+trap cleanup_staging EXIT
 docker cp "$stage:/staging.test" - | docker exec -i "$tls" tar -xf - -C /tmp
 for binary in relay-api relay-worker relay-admin; do
   docker cp "$api:/bin/$binary" - | docker exec -i "$tls" tar -xf - -C /tmp
@@ -33,7 +41,17 @@ if DATABASE_URL_FILE=/tmp/wrong-host ./relay-admin migrate; then exit 1; fi
 ./relay-admin migrate
 SH
 docker exec -i "$tls" psql -Xq -h /tmp -U relay_migrate -d postgres -v ON_ERROR_STOP=1 <cmd/relay-admin/grants.sql
-docker exec -i "$tls" sh -eu <<'SH'
+if test "$mode" = recovery; then
+  root=$(cd deploy/monitoring && (pwd -W 2>/dev/null || pwd))
+  monitor=$(docker run --rm -d --network "container:$tls" --read-only --cap-drop ALL \
+    --tmpfs /prometheus:rw,mode=1777 --tmpfs /tmp:rw,mode=1777 -v "$root:/rules:ro" \
+    "$(cat deploy/monitoring/image.txt)" --config.file=/rules/prometheus.yml \
+    --storage.tsdb.path=/prometheus --web.listen-address=127.0.0.1:9092)
+  for script in deploy/recovery/backup.sh deploy/recovery/restore.sh tests/integration/recovery.sh; do
+    docker exec -i "$tls" sh -ec 'cat > "/tmp/$1"' sh "${script##*/}" <"$script"
+  done
+fi
+docker exec -i "$tls" bash -eu -s -- "$mode" <<'SH'
 umask 077
 cd /tmp
 export RELAY_ENV=production
@@ -68,6 +86,29 @@ for verb in api worker; do
   done
 done
 test "$(psql -XAt -h /tmp -c "SELECT count(DISTINCT a.usename) FROM pg_stat_activity a JOIN pg_stat_ssl s USING(pid) WHERE s.ssl AND a.usename IN ('relay_api','relay_worker')")" = 2
+./relay-worker metricscheck
+RELAY_METRICS_ADDR=127.0.0.1:9090 ./relay-api metricscheck
+if [[ $1 == recovery ]]; then
+  # Verify actual scrape data for the release processes before stopping dispatch.
+  for series in relay_delivery_queue_stats_up relay_events_accepted_total; do
+    found=0
+    for attempt in {1..40}; do
+      if timeout 3 bash -c '
+        exec 3<>/dev/tcp/127.0.0.1/9092
+        printf "GET /api/v1/query?query=%s HTTP/1.0\r\nHost: localhost\r\n\r\n" "$1" >&3
+        cat <&3' bash "$series" > /tmp/query 2>/dev/null; then
+        case "$series" in
+          relay_delivery_queue_stats_up) grep -Eq '"job":"relay-worker".*"value":\[[^]]+,"1"\]' /tmp/query && found=1 ;;
+          relay_events_accepted_total) grep -q '"job":"relay-api"' /tmp/query && found=1 ;;
+        esac
+      fi
+      if [[ $found == 1 ]]; then break; fi
+      sleep 1
+    done
+    test "$found" = 1 || { echo "Failed private scrape for $series" >&2; exit 1; }
+  done
+  echo 'Prometheus verified private release API and worker queue scrapes'
+fi
 kill -TERM "$worker"
 wait "$worker"
 # Only the test worker may claim synthetic endpoints. The release API stays
@@ -98,6 +139,10 @@ BEGIN
 END $$;
 SQL
 echo 'HTTPS staging reconciled 1 event, 6 deliveries, 7 attempts, 2 successes and 4 expected terminal rejections'
+if [[ $1 == recovery ]]; then
+  source /tmp/recovery.sh
+  exit 0
+fi
 kill -TERM "$api"
 wait "$api"
 pg_ctl -D /tmp/pg -m fast -w stop

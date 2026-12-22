@@ -1,6 +1,6 @@
 SHELL := sh
 export GOTOOLCHAIN := go1.27.5
-.PHONY: check fmt-check generate generate-check lint test test-race test-integration test-fuzz vuln build smoke bench staging
+.PHONY: check fmt-check generate generate-check lint test test-race test-integration test-fuzz vuln build smoke bench staging recovery monitoring-check
 
 check: fmt-check generate-check lint test test-race vuln build
 	go mod tidy -diff
@@ -56,3 +56,9 @@ bench:
 
 staging:
 	sh tests/integration/staging.sh
+
+recovery:
+	sh tests/integration/staging.sh recovery
+
+monitoring-check:
+	sh deploy/monitoring/check.sh

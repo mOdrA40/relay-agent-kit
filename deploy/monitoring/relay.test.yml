@@ -1,0 +1,187 @@
+rule_files: [relay.rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: healthy
+    interval: 1m
+    input_series:
+      - series: 'up{job="relay-api",instance="a"}'
+        values: '1x12'
+      - series: 'up{job="relay-worker",instance="w"}'
+        values: '1x12'
+      - series: 'up{job="relay-node",instance="n"}'
+        values: '1x12'
+      - series: 'relay_delivery_queue_stats_up{job="relay-worker",instance="w"}'
+        values: '1x12'
+      - series: 'relay_backup_last_success_timestamp_seconds{job="relay-node",instance="n"}'
+        values: '0+60x12'
+      - series: 'relay_delivery_oldest_due_seconds{job="relay-worker"}'
+        values: '60x12'
+      - series: 'relay_http_request_duration_seconds_bucket{job="relay-api",route="/v1/events",method="POST",status_class="2xx",le="0.1"}'
+        values: '0+100x12'
+      - series: 'relay_http_request_duration_seconds_bucket{job="relay-api",route="/v1/events",method="POST",status_class="2xx",le="+Inf"}'
+        values: '0+100x12'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: RelayTargetDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RelayQueueStatsUnavailable
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RelayQueueLag
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RelayDatabaseErrors
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RelayPermanentFailures
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RelayPublishLatency
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RelayBackupOverdue
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: RelayStorageLow
+        exp_alerts: []
+  - name: absent worker and backup
+    interval: 1m
+    input_series:
+      - series: 'up{job="relay-api",instance="a"}'
+        values: '1x12'
+      - series: 'up{job="relay-node",instance="n"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RelayTargetDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: relay-worker}
+            exp_annotations:
+              summary: Check private scrape routing, liveness and readiness.
+      - eval_time: 5m
+        alertname: RelayBackupOverdue
+        exp_alerts:
+          - exp_labels: {severity: critical, job: relay-node, instance: n}
+            exp_annotations:
+              summary: Check the backup schedule, clock and textfile collector. Verify archives before recovery.
+  - name: scrape failure and recovery
+    interval: 1m
+    input_series:
+      - series: 'up{job="relay-api",instance="a"}'
+        values: '1x12'
+      - series: 'up{job="relay-worker",instance="w"}'
+        values: '0x3 1x8'
+      - series: 'up{job="relay-node",instance="n"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: RelayTargetDown
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: RelayTargetDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: relay-worker, instance: w}
+            exp_annotations:
+              summary: Check private scrape routing, liveness and readiness.
+      - eval_time: 6m
+        alertname: RelayTargetDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: RelayQueueStatsUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, job: relay-worker, instance: w}
+            exp_annotations:
+              summary: Check worker dispatch mode, database access and queue query latency.
+  - name: queue and storage thresholds
+    interval: 1m
+    input_series:
+      - series: 'relay_delivery_queue_stats_up{job="relay-worker",instance="w"}'
+        values: '0x12'
+      - series: 'relay_delivery_oldest_due_seconds{job="relay-worker"}'
+        values: '61x12'
+      - series: 'node_filesystem_avail_bytes{job="relay-node",mountpoint="/data",fstype="ext4"}'
+        values: '10x12'
+      - series: 'node_filesystem_size_bytes{job="relay-node",mountpoint="/data",fstype="ext4"}'
+        values: '100x12'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RelayQueueStatsUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, job: relay-worker, instance: w}
+            exp_annotations:
+              summary: Check worker dispatch mode, database access and queue query latency.
+      - eval_time: 4m
+        alertname: RelayQueueLag
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: RelayQueueLag
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Inspect worker saturation, retries and destination latency before raising admission.
+      - eval_time: 10m
+        alertname: RelayStorageLow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: relay-node, mountpoint: /data, fstype: ext4}
+            exp_annotations:
+              summary: Check database, WAL and backup storage. Expand capacity before deleting any archives.
+  - name: errors across processes and slow publish
+    interval: 1m
+    input_series:
+      - series: 'relay_db_errors_total{job="relay-api",operation="authenticate"}'
+        values: '0+4x12'
+      - series: 'relay_delivery_attempts_total{job="relay-worker",outcome="permanent"}'
+        values: '0+1x12'
+      - series: 'relay_http_request_duration_seconds_bucket{job="relay-api",route="/v1/events",method="POST",status_class="2xx",le="0.1"}'
+        values: '0+1x12'
+      - series: 'relay_http_request_duration_seconds_bucket{job="relay-api",route="/v1/events",method="POST",status_class="2xx",le="0.5"}'
+        values: '0+100x12'
+      - series: 'relay_http_request_duration_seconds_bucket{job="relay-api",route="/v1/events",method="POST",status_class="2xx",le="+Inf"}'
+        values: '0+100x12'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: RelayDatabaseErrors
+        exp_alerts:
+          - exp_labels: {severity: critical, job: relay-api}
+            exp_annotations:
+              summary: Check PostgreSQL availability, permissions and connection pool waits.
+      - eval_time: 6m
+        alertname: RelayPermanentFailures
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Inspect failed deliveries and endpoint policy before replay.
+      - eval_time: 7m
+        alertname: RelayPublishLatency
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Check API database waits, disk latency and offered load.
+  - name: expired backup with no new completion
+    interval: 1m
+    input_series:
+      - series: 'relay_backup_last_success_timestamp_seconds{job="relay-node",instance="n"}'
+        values: '0x1570'
+    alert_rule_test:
+      - eval_time: 1560m
+        alertname: RelayBackupOverdue
+        exp_alerts: []
+      - eval_time: 1566m
+        alertname: RelayBackupOverdue
+        exp_alerts:
+          - exp_labels: {severity: critical, job: relay-node, instance: n}
+            exp_annotations:
+              summary: Check the backup schedule, clock and textfile collector. Verify archives before recovery.
+  - name: invalid future backup timestamp
+    interval: 1m
+    input_series:
+      - series: 'relay_backup_last_success_timestamp_seconds{job="relay-node",instance="n"}'
+        values: '10000x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RelayBackupOverdue
+        exp_alerts:
+          - exp_labels: {severity: critical, job: relay-node, instance: n}
+            exp_annotations:
+              summary: Check the backup schedule, clock and textfile collector. Verify archives before recovery.

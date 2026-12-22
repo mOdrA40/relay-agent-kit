@@ -52,3 +52,16 @@ copied from the pinned builder image. Docker Engine
 29.10.1 and Compose 5.8.1 were observed locally. Compose must support
 `!override`, `!reset` and `up --wait`. Host tools and GitHub runner images
 are environment prerequisites. The vulnerability database is intentionally live.
+
+## M10 operations and verification
+
+- [Prometheus and promtool](https://prometheus.io/download/) share
+  `prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c`
+  ([Apache-2.0](https://github.com/prometheus/prometheus/blob/v3.17.0/LICENSE)).
+  The executable pin lives in `deploy/monitoring/image.txt`.
+- The one-time local dashboard import used [Grafana 13.4.0](https://github.com/grafana/grafana/releases/tag/v13.4.0)
+  at `grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2`
+  ([AGPL-3.0](https://grafana.com/licensing/)). No Grafana binary is bundled.
+- Recovery uses the pinned PostgreSQL image above with PostgreSQL 18.7
+  clients and OpenSSL 3.0.22 (Apache-2.0). Bash, coreutils and util-linux
+  flock are Linux operator prerequisites. The Relay runtime image is unchanged.
