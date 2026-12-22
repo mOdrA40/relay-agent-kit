@@ -72,3 +72,10 @@ release-check: release
 .PHONY: release-smoke
 release-smoke: release-check
 	sh tests/integration/release.sh
+
+.PHONY: setup start stop restart doctor tenant key revoke backup test-local
+setup start stop restart doctor tenant key revoke backup:
+	@bash deploy/local/relay.sh $@
+
+test-local:
+	bash tests/integration/local.sh

@@ -11,7 +11,7 @@ func TestPrint(t *testing.T) {
 	for _, name := range []string{"relay-api", "relay-worker", "relay-admin"} {
 		var out strings.Builder
 		ok, err := Print(&out, name, []string{"--version"})
-		if err != nil || !ok || out.String() != name+" v0.1.0-rc.1\n" {
+		if err != nil || !ok || out.String() != name+" v0.1.0-rc.2\n" {
 			t.Fatalf("version for %s: handled=%t, output=%q, err=%v", name, ok, out.String(), err)
 		}
 	}

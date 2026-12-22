@@ -1,6 +1,32 @@
 # Relay — Reliable Webhook Delivery Platform
 
-## Mencoba v0.1.0-rc.1
+## Instalasi lokal dari nol
+
+Di PowerShell dengan Git for Windows dan Docker Desktop, jalankan
+`.\relay.ps1 setup` lalu `.\relay.ps1 doctor`. Semua perintah pengelolaan
+lokal di bawah juga menerima bentuk `.\relay.ps1 <perintah>`.
+
+Dari checkout ini dengan Docker Linux, Compose, GNU Make, Bash, OpenSSL
+dan GNU coreutils, jalankan perintah berikut. Di Windows gunakan
+`mingw32-make` dengan Git Bash di PATH dan Windows PowerShell.
+
+```sh
+make setup
+make doctor
+make tenant
+make key
+```
+
+`setup` membuat instalasi terpisah di `.relay-local/`, menyiapkan volume
+PostgreSQL, menjalankan migrasi dan menyalakan API di loopback. Simpan
+UUID tenant untuk membuat key di terminal interaktif. Token ditampilkan
+sekali. Worker lokal hanya melayani pemeriksaan kesehatan. Gunakan
+`make stop`, `make start` atau `make restart` untuk mengelola layanan.
+Lihat [panduan lokal](docs/runbooks/LOCAL.md) sebelum melakukan backup,
+upgrade atau menggunakan database yang sudah ada. Jangan mencampur
+instalasi ini dengan langkah Compose manual di bawah.
+
+## Mencoba v0.1.0-rc.2
 
 Untuk memeriksa paket di laptop, jalankan `make release-smoke` dari
 checkout bersih dengan Go 1.27.5, Docker Linux, GNU Make, shell POSIX,
@@ -9,7 +35,7 @@ dengan utilitas Git Bash di PATH. Tes membuat PostgreSQL sementara
 dan menjalankan API dalam container tanpa akses jaringan eksternal.
 
 - `make release` membuat ZIP Linux dan Windows amd64 beserta SHA256SUMS
-  di `dist/v0.1.0-rc.1/`. Pembuatan paket saja tidak memerlukan Docker.
+  di `dist/v0.1.0-rc.2/`. Pembuatan paket saja tidak memerlukan Docker.
 - `make release-check` membandingkan hasil build ulang. Paket yang sudah
   ada tidak ditimpa. Jika berbeda, gunakan checkout bersih untuk menyelidiki.
 - [Panduan instalasi](docs/release/INSTALL.md) mencakup verifikasi checksum

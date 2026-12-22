@@ -17,6 +17,7 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 | M10 | Monitoring, backup and disaster recovery | local verification | M9 |
 | M11 | Final production readiness audit | local verification | M10 |
 | M12 | Release packaging and developer experience | local verification | M11 |
+| M13 | Self-hosted installation and operational automation | local verification | M12 |
 
 ## M0 — Foundation
 - Inspect installed Go, Docker, OS, git. Establish module, separate `cmd/relay-api`, `cmd/relay-worker`, `cmd/relay-admin` (CLI for bootstrap/migrations). Health endpoints only; no false readiness.
@@ -78,6 +79,11 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Prepare v0.1.0-rc.1 for local evaluation. Provide a shared offline version flag, Linux and Windows amd64 binaries, allowlisted ZIP contents, dependency notices, SHA-256 checksums and a repeatable build check.
 - Document installation, local publishing with idempotency, upgrade and rollback boundaries. Test the sample, version flags, archive integrity, reproducibility, release image and existing correctness, integration, monitoring, race, vulnerability and fuzz gates.
 - Keep the M11 traffic hold. No VPS, public publication, tag, customer traffic or repeat of the performance matrix.
+
+## M13 — Self-hosted installation and operational automation
+- Prepare v0.1.0-rc.2. Provide one-command local installation from source, independent generated credentials, a dedicated persistent PostgreSQL volume, automatic forward migration and repeatable startup. Preserve existing manual stacks and keep dispatch disabled.
+- Support start, stop, restart, diagnosis, interactive tenant/key administration, on-demand encrypted backup and documented scheduling, recovery, upgrade and rollback. Never overwrite existing secrets, silently replace a missing volume or print credentials in diagnostics.
+- Exercise a disposable install, failure paths, restart persistence, backup integrity, package checks and the existing correctness, monitoring, integration, race, vulnerability and fuzz gates. No VPS, public release, production activation, scheduler installation or load matrix rerun.
 
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

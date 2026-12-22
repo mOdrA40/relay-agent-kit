@@ -1,8 +1,20 @@
-# Relay v0.1.0-rc.1 release notes
+# Relay v0.1.0-rc.2 release notes
 
 Local evaluation candidate for Linux and Windows amd64. No remote
 publication, Git tag, installer, certificate installation or service
 registration is part of this process.
+
+## Changes since v0.1.0-rc.1
+
+RC.1 introduced versioned ZIPs and the idempotent publish sample.
+RC.2 adds [local Compose automation](../runbooks/LOCAL.md) in the source
+checkout. Use `make setup`, `make start` and `make doctor` to provision
+and check the local stack. Use `make tenant` and `make key` interactively.
+Manage services with `make stop`, `make start` and `make restart`.
+For `make backup`, set `RELAY_BACKUP_CERT` to the public recovery
+certificate and `RELAY_BACKUP_DIR` to a private output directory.
+Keep the recovery private key and Relay master key separately protected.
+The default local worker remains health-only.
 
 ## Contents and compatibility
 
@@ -16,7 +28,7 @@ registration is part of this process.
   and notices from the Go toolchain and runtime dependency modules.
   The packages omit PostgreSQL, CA bundles, demo credentials, integration
   workers, monitoring services and development tools.
-- Use a trusted checkout for the [Compose quickstart](../../README.md#menjalankan-relay-secara-lokal).
+- Use a trusted checkout for the [Compose quickstart](../runbooks/LOCAL.md).
   The ZIP alone does not provision a database. Production mode still
   requires the [operator controls](../runbooks/PRODUCTION.md). Windows
   support here covers native CLI checks and local development. The

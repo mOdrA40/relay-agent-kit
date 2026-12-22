@@ -1,4 +1,4 @@
-# Relay v0.1.0-rc.1
+# Relay v0.1.0-rc.2
 
 Kandidat rilis lokal untuk evaluasi di Windows atau Linux amd64.
 Gunakan paket sesuai OS. ZIP memuat tiga binary, kontrak API, contoh
@@ -15,7 +15,7 @@ Mulai dari direktori tempat ZIP dan SHA256SUMS disimpan.
 Windows PowerShell
 
 ```powershell
-$zip = 'relay-v0.1.0-rc.1-windows-amd64.zip'
+$zip = 'relay-v0.1.0-rc.2-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
 if ((Get-Content SHA256SUMS) -notcontains "$hash  $zip") { throw 'Checksum tidak cocok' }
 Expand-Archive -LiteralPath $zip -DestinationPath .\relay-rc
@@ -29,7 +29,7 @@ Linux dengan GNU coreutils dan unzip
 
 ```sh
 set -eu
-zip=relay-v0.1.0-rc.1-linux-amd64.zip
+zip=relay-v0.1.0-rc.2-linux-amd64.zip
 grep -F "  $zip" SHA256SUMS | sha256sum -c -
 mkdir relay-rc
 unzip -q "$zip" -d relay-rc
@@ -39,15 +39,39 @@ cd relay-rc
 ./bin/relay-worker --version
 ```
 
-Setiap perintah mencetak nama binary dan `v0.1.0-rc.1` tanpa mengakses
+Setiap perintah mencetak nama binary dan `v0.1.0-rc.2` tanpa mengakses
 database. Gunakan direktori baru untuk setiap ekstraksi.
 
-## Uji lokal dengan PostgreSQL 18
+## Instalasi otomatis dari kode sumber
 
-Untuk membuat lingkungan dari nol, gunakan bagian **Menjalankan Relay
-secara lokal** di README checkout yang sama. Compose menjalankan migrasi
-dan API lokal. Worker bawaan hanya melayani pemeriksaan kesehatan.
-Jalankan satu API saja pada 127.0.0.1 port 8080.
+Untuk memulai dari nol, buka direktori utama checkout RC.2 yang tepercaya.
+Perintah Make memerlukan file dari repositori dan tidak tersedia dalam
+ZIP. Ikuti prasyarat di `docs/runbooks/LOCAL.md` pada checkout tersebut.
+Di Windows gunakan `mingw32-make` dengan utilitas Git Bash di PATH.
+
+```sh
+make setup
+make start
+make doctor
+```
+
+Compose menyiapkan PostgreSQL 18, migrasi, dan API lokal. Worker bawaan
+hanya melayani pemeriksaan kesehatan. Jalankan `make tenant` lalu
+`make key` di terminal interaktif. Ikuti petunjuk dan simpan token yang
+ditampilkan sekali di file privat. Gunakan `examples/publish/README.md`
+untuk menguji tenant baru tanpa endpoint.
+
+Gunakan `make stop`, `make start`, dan `make restart` untuk mengelola
+layanan. Untuk backup terenkripsi, arahkan `RELAY_BACKUP_CERT` ke
+sertifikat publik pemulihan dan `RELAY_BACKUP_DIR` ke direktori privat
+yang sudah dibuat. Jalankan `make backup`. Simpan kunci privat pemulihan
+dan master key Relay secara aman, terpisah dari arsip. Uji pemulihan
+sebelum mengandalkan backup tersebut.
+
+## Uji binary ZIP dengan PostgreSQL 18
+
+Jalankan hanya satu API pada 127.0.0.1 port 8080. Jika menggunakan
+Compose pada port yang sama, hentikan dulu layanan tersebut.
 
 Untuk memakai binary secara langsung dengan database uji yang telah
 dimigrasi dan diberi grants Relay, siapkan file DSN privat per role

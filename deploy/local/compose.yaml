@@ -1,0 +1,14 @@
+# Keep each local candidate under a distinct tag for rollback.
+x-build: &build
+  image: ${COMPOSE_PROJECT_NAME}-app:${RELAY_MANAGED_VERSION:?missing local release version}
+services:
+  migrate: *build
+  admin: *build
+  api: *build
+  worker: *build
+
+# Compose must not recreate a missing managed database.
+volumes:
+  pgdata:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_pgdata

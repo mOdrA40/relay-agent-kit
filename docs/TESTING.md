@@ -1,5 +1,16 @@
 # Verification strategy
 
+## M13 managed installation
+
+Use `make test-local` from the source checkout. It copies build inputs
+to a private temporary directory, creates a new project on an ephemeral
+loopback port and cleans up only that fixture. It exercises repeated
+setup, conflicting ambient settings, interactive-key safeguards, a
+persisted tenant across restarts, failed diagnostics while stopped,
+configuration mismatch, lock contention and encrypted archive checks.
+Use the [operator guide](runbooks/LOCAL.md) for the terminal-only key
+workflow. The independent-cluster restore remains part of M10 integration.
+
 ## M12 local release candidate
 
 Use `make release-smoke` on an amd64 host with Linux containers.
