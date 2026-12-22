@@ -72,11 +72,7 @@ func dispatch(parent context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	denied, err := deniedPrefixes(os.Getenv("RELAY_EGRESS_DENY_CIDRS"))
-	if err != nil {
-		return err
-	}
-	sender, err := webhook.NewSender(denied)
+	factory, err := deliveryFactory()
 	if err != nil {
 		return err
 	}
@@ -107,7 +103,7 @@ func dispatch(parent context.Context, logger *slog.Logger) error {
 		return err
 	}
 	metrics := telemetry.NewWithQueue(queue.QueueStats)
-	process, err := worker.NewWithMetrics(queue, worker.NewSignedTransport(queue, vault, sender, cfg), cfg, logger, metrics)
+	process, err := worker.NewWithMetrics(queue, factory(queue, vault, cfg), cfg, logger, metrics)
 	if err != nil {
 		return err
 	}

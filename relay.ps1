@@ -1,7 +1,7 @@
 # Use the Bash supplied by Git for Windows, even when WSL is first on PATH.
 param(
     [Parameter(Mandatory, Position=0)]
-    [ValidateSet('setup','start','stop','restart','doctor','tenant','key','revoke','backup')]
+    [ValidateSet('setup','start','stop','restart','doctor','tenant','key','revoke','backup','internal-setup','internal-start','internal-stop','internal-restart','internal-doctor','internal-tenant','internal-key','internal-revoke','internal-backup','internal-apply','internal-list','internal-cert')]
     [string]$Action
 )
 $ErrorActionPreference = 'Stop'

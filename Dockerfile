@@ -33,6 +33,14 @@ COPY --from=staging-build /fixture/staging.test /staging.test
 USER 65532:65532
 ENTRYPOINT ["/staging.test"]
 
+FROM build AS internal-build
+RUN CGO_ENABLED=0 go build -mod=readonly -tags=internaldelivery -trimpath -buildvcs=false -o /private/ ./cmd/... ./internal/cmd/apply
+
+FROM scratch AS internal-runtime
+COPY --from=internal-build /private/ /bin/
+USER 65532:65532
+CMD ["/bin/relay-api"]
+
 FROM scratch
 COPY --from=build /out/ /bin/
 COPY --from=base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

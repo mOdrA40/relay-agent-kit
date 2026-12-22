@@ -26,7 +26,17 @@ Lihat [panduan lokal](docs/runbooks/LOCAL.md) sebelum melakukan backup,
 upgrade atau menggunakan database yang sudah ada. Jangan mencampur
 instalasi ini dengan langkah Compose manual di bawah.
 
-## Mencoba v0.1.0-rc.2
+## Webhook antarservice Docker di laptop
+
+Jalankan `.\relay.ps1 internal-setup` sekali dari source. Gunakan
+`.relay-internal/services.json` dan `.\relay.ps1 internal-apply` untuk
+menambah penerima HTTPS tanpa mengubah kode atau membangun ulang Relay.
+Stack ini memakai database, tenant dan kunci sendiri di port API 8181.
+Ikuti [contoh Payment, Orders dan Billing](docs/runbooks/INTERNAL.md)
+untuk menyiapkan penerima, mengirim event dan memeriksa hasilnya.
+Profil ini khusus lokal. Paket standar tetap menolak tujuan privat.
+
+## Mencoba v0.2.0-rc.1
 
 Untuk memeriksa paket di laptop, jalankan `make release-smoke` dari
 checkout bersih dengan Go 1.27.5, Docker Linux, GNU Make, shell POSIX,
@@ -35,7 +45,7 @@ dengan utilitas Git Bash di PATH. Tes membuat PostgreSQL sementara
 dan menjalankan API dalam container tanpa akses jaringan eksternal.
 
 - `make release` membuat ZIP Linux dan Windows amd64 beserta SHA256SUMS
-  di `dist/v0.1.0-rc.2/`. Pembuatan paket saja tidak memerlukan Docker.
+  di `dist/v0.2.0-rc.1/`. Pembuatan paket saja tidak memerlukan Docker.
 - `make release-check` membandingkan hasil build ulang. Paket yang sudah
   ada tidak ditimpa. Jika berbeda, gunakan checkout bersih untuk menyelidiki.
 - [Panduan instalasi](docs/release/INSTALL.md) mencakup verifikasi checksum

@@ -1,13 +1,20 @@
-# Relay v0.1.0-rc.2 release notes
+# Relay v0.2.0-rc.1 release notes
 
 Local evaluation candidate for Linux and Windows amd64. No remote
 publication, Git tag, installer, certificate installation or service
 registration is part of this process.
 
-## Changes since v0.1.0-rc.1
+## Changes since v0.1.0-rc.2
+
+The source checkout adds [isolated internal delivery](../runbooks/INTERNAL.md)
+for local Docker evaluations. Run `make test-internal` to check a disposable
+two-receiver installation. Standard packages exclude the internal transport
+and registry CLI. Do not use standard binaries with the internal database.
+
+## Earlier local releases
 
 RC.1 introduced versioned ZIPs and the idempotent publish sample.
-RC.2 adds [local Compose automation](../runbooks/LOCAL.md) in the source
+RC.2 added [local Compose automation](../runbooks/LOCAL.md) in the source
 checkout. Use `make setup`, `make start` and `make doctor` to provision
 and check the local stack. Use `make tenant` and `make key` interactively.
 Manage services with `make stop`, `make start` and `make restart`.

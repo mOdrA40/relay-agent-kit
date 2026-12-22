@@ -42,6 +42,7 @@ type eventStore interface {
 }
 
 type api struct {
+	managed bool
 	store   endpointStore
 	events  eventStore
 	vault   *webhook.Vault
@@ -55,7 +56,7 @@ func New(s *store.Store, v *webhook.Vault, timeout time.Duration) http.Handler {
 }
 
 func NewWithTelemetry(s *store.Store, v *webhook.Vault, timeout time.Duration, m *telemetry.Metrics, logger *slog.Logger) http.Handler {
-	return (&api{store: s, events: s, vault: v, timeout: timeout, metrics: m, logger: logger}).routes()
+	return (&api{store: s, events: s, vault: v, timeout: timeout, metrics: m, logger: logger, managed: managedEndpoints}).routes()
 }
 
 func (a *api) routes() http.Handler {
@@ -67,10 +68,12 @@ func (a *api) routes() http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) { problem(w, 405, "method_not_allowed") })
 	r.Route("/v1", func(r chi.Router) {
 		r.Use(a.authenticate)
-		r.Post("/endpoints", a.create)
+		if !a.managed {
+			r.Post("/endpoints", a.create)
+			r.Delete("/endpoints/{id}", a.byID)
+		}
 		r.Get("/endpoints", a.list)
 		r.Get("/endpoints/{id}", a.byID)
-		r.Delete("/endpoints/{id}", a.byID)
 		r.Post("/events", a.publish)
 		r.Get("/events/{id}", a.getEvent)
 		r.Get("/deliveries", a.listDeliveries)

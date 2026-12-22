@@ -1,8 +1,9 @@
 # Git Bash umask does not reliably constrain inherited NTFS permissions.
-param([ValidateSet('yes', 'no')][string]$Fresh)
+param([ValidateSet('yes', 'no')][string]$Fresh,
+      [ValidateSet('.relay-local', '.relay-internal')][string]$State = '.relay-local')
 $ErrorActionPreference = 'Stop'
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$directory = Get-Item -Force -LiteralPath '.relay-local'
+$directory = Get-Item -Force -LiteralPath $State
 if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe state path' }
 if ($Fresh -eq 'yes') {
     # Only the newly created directory may be changed, before writing secrets.

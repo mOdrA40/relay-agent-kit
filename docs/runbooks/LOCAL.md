@@ -1,6 +1,6 @@
 # Panduan instalasi lokal Relay
 
-Gunakan checkout tepercaya RC.2 pada satu mesin dengan Docker Linux.
+Gunakan checkout tepercaya v0.2.0-rc.1 pada satu mesin dengan Docker Linux.
 Panduan ini untuk pengembangan dan evaluasi. API hanya dibuka di
 loopback. Worker lokal hanya melayani probe kesehatan. Untuk menguji
 pengiriman HTTPS terisolasi gunakan `make staging`. Baca [persyaratan
@@ -127,7 +127,7 @@ mengaktifkan dispatch saat merekonsiliasi data setelah snapshot.
 1. Catat versi, commit, image lokal dan schema. Hentikan penulisan klien,
    buat backup, pastikan dapat dipulihkan dan amankan konfigurasi.
 2. Jalankan `make stop`. Pertahankan state dan image lama. Tinjau migrasi
-   versi tujuan sebelum memperbarui checkout yang sama. RC.2 tetap memakai
+   versi tujuan sebelum memperbarui checkout yang sama. v0.2.0-rc.1 tetap memakai
    schema 4. Instalasi manual RC.1 tidak otomatis diadopsi.
 3. Jalankan `make setup`, `make doctor` dan publish sintetis sebelum
    melanjutkan penggunaan.

@@ -12,6 +12,12 @@ jobs:
           persist-credentials: false
       - run: docker build --target tools -t relay-tools:m0 .
       - run: docker run --rm -v "$PWD:/src" relay-tools:m0 make check
+      - run: |
+          docker run --rm -v "$PWD:/src" relay-tools:m0 sh -ec '
+            go vet -tags=internaldelivery ./...
+            golangci-lint run --build-tags internaldelivery ./...
+            govulncheck -tags=internaldelivery ./...
+          '
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -24,6 +30,8 @@ jobs:
           go-version: '1.27.5'
       - run: make release-smoke
       - run: make test-local
+      - run: make test-internal
+      - run: go test -race -tags=internaldelivery ./...
   integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

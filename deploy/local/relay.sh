@@ -7,8 +7,25 @@ export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/../.."
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 action=${1:-}
+state=.relay-local
+prefix=relaylocal
+default_port=8080
+extra=()
+if [[ $action == internal-* ]]; then
+  state=.relay-internal
+  prefix=relayinternal
+  default_port=8181
+  extra=(-f deploy/internal/compose.yaml)
+  action=${action#internal-}
+  unset INTERNAL_WORKER_PASSWORD RELAY_SERVICE_SUBNET
+  RELAY_OWNER_UID=$(id -u)
+  RELAY_OWNER_GID=$(id -g)
+  export RELAY_OWNER_UID RELAY_OWNER_GID
+  source deploy/internal/functions.sh
+fi
 case "$action" in
   setup|start|stop|restart|doctor|tenant|key|revoke|backup) ;;
+  apply|cert|list) [[ $state == .relay-internal ]] || fail 'Internal command only' ;;
   *) fail 'Expected setup, start, stop, restart, doctor, tenant, key, revoke or backup' ;;
 esac
 [[ $# == 1 ]] || fail 'Unexpected arguments'
@@ -22,14 +39,17 @@ docker compose version >/dev/null || fail 'Docker Compose is required'
 unset POSTGRES_PASSWORD MIGRATION_PASSWORD API_PASSWORD ADMIN_PASSWORD RELAY_MASTER_KEY_B64 RELAY_MASTER_KEY_ID
 unset RELAY_LOCAL_PORT RELAY_METRICS_ADDR RELAY_DB_TIMEOUT RELAY_DB_MAX_CONNS RELAY_LOG_LEVEL
 unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_FILE
-state=.relay-local
 config=$state/compose.env
 version=$(cat internal/version/VERSION)
 export RELAY_MANAGED_VERSION="$version"
 fresh=no
 if [[ ! -e $state && ! -L $state ]]; then
   [[ $action == setup ]] || fail 'No managed installation. Run make setup first.'
-  port=${RELAY_SETUP_PORT:-8080}
+  port=${RELAY_SETUP_PORT:-$default_port}
+  if [[ $state == .relay-internal ]]; then
+    octet=${RELAY_SETUP_OCTET:-80}
+    [[ $octet =~ ^(0|[1-9][0-9]{0,2})$ && $octet -le 255 ]] || fail 'Invalid Docker subnet'
+  fi
   [[ $port =~ ^(0|[1-9][0-9]{0,4})$ && $port -le 65535 ]] || fail 'Invalid RELAY_SETUP_PORT'
   mkdir "$state"
   fresh=yes
@@ -40,14 +60,14 @@ trap 'rmdir "$state/lock"' EXIT
 
 case $(uname -s) in
   MINGW*|MSYS*)
-    powershell.exe -NoProfile -NonInteractive -File deploy/local/privacy.ps1 "$fresh" ||
+    powershell.exe -NoProfile -NonInteractive -File deploy/local/privacy.ps1 "$fresh" "$state" ||
       fail 'Managed installation requires a private Windows directory'
     ;;
   *) [[ $(stat -c %a "$state") == 700 ]] || fail 'Require private installation directory 0700' ;;
 esac
 
 if [[ $fresh == yes ]]; then
-  project=relaylocal$(openssl rand -hex 10)
+  project=$prefix$(openssl rand -hex 10)
   {
     printf 'COMPOSE_PROJECT_NAME=%s\nRELAY_LOCAL_PORT=%s\n' "$project" "$port"
     for name in POSTGRES_PASSWORD MIGRATION_PASSWORD API_PASSWORD ADMIN_PASSWORD; do
@@ -56,6 +76,11 @@ if [[ $fresh == yes ]]; then
     done
     printf 'RELAY_MASTER_KEY_ID=local-1\nRELAY_MASTER_KEY_B64='
     openssl rand -base64 32
+    if [[ $state == .relay-internal ]]; then
+      printf 'INTERNAL_WORKER_PASSWORD='
+      openssl rand -hex 32
+      printf 'RELAY_SERVICE_SUBNET=172.30.%s.0/24\n' "$octet"
+    fi
   } > "$state/initial"
   unset secret
   mv "$state/initial" "$config"
@@ -66,7 +91,7 @@ case $(uname -s) in
   *) [[ $(stat -c %a "$config") == 600 ]] || fail 'Require private credentials 0600' ;;
 esac
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$config")
-[[ $project =~ ^relaylocal[0-9a-f]{20}$ ]] || fail 'Invalid managed project identity'
+[[ $project =~ ^${prefix}[0-9a-f]{20}$ ]] || fail 'Invalid managed project identity'
 volume=${project}_pgdata
 fingerprint=$(sha256sum < "$config")
 fingerprint=${fingerprint%% *}
@@ -77,7 +102,7 @@ binding=$(docker volume inspect --format '{{index .Labels "relay.local.config"}}
   fail 'Managed volume missing. Check Docker context and recovery records.'
 [[ $binding == "$fingerprint" ]] || fail 'Volume and configuration do not match. Restore the original credentials.'
 dc() {
-  docker compose --env-file "$config" -p "$project" -f compose.yaml -f deploy/local/compose.yaml "$@"
+  docker compose --env-file "$config" -p "$project" -f compose.yaml -f deploy/local/compose.yaml "${extra[@]}" "$@"
 }
 dc config -q || fail 'Invalid managed Compose configuration'
 doctor() {
@@ -86,7 +111,10 @@ doctor() {
   dc exec -T api /bin/relay-api readycheck || fail 'API database or migration check failed'
   dc exec -T api /bin/relay-api metricscheck || fail 'API metrics unavailable'
   dc exec -T worker /bin/relay-worker healthcheck || fail 'Worker unavailable'
-  if dc exec -T worker /bin/relay-worker readycheck >/dev/null 2>&1; then
+  if [[ $state == .relay-internal ]]; then
+    dc exec -T worker /bin/relay-worker readycheck || fail 'Internal worker unavailable'
+    dc exec -T worker /bin/relay-worker metricscheck || fail 'Internal worker metrics unavailable'
+  elif dc exec -T worker /bin/relay-worker readycheck >/dev/null 2>&1; then
     fail 'Unexpected dispatch readiness in local mode'
   fi
   for service in api worker; do
@@ -95,8 +123,18 @@ doctor() {
   done
   address=$(dc port api 8080 | tr -d '\r')
   [[ $address =~ ^127\.0\.0\.1:[0-9]+$ ]] || fail 'Expected loopback API port'
-  printf 'Relay %s  http://%s\nPostgreSQL, API readiness and metrics OK. Worker healthy, dispatch disabled.\n' "$version" "$address"
+  printf 'Relay %s  http://%s\n' "$version" "$address"
+  if [[ $state == .relay-internal ]]; then
+    printf 'Internal worker ready. Docker network %s_receivers\n' "$project"
+  else
+    echo 'PostgreSQL, API readiness and metrics OK. Worker healthy, dispatch disabled.'
+  fi
 }
+if [[ $state == .relay-internal ]]; then
+  case "$action" in
+    setup|start|restart|apply|list|cert) internal_action; exit 0 ;;
+  esac
+fi
 case "$action" in
   setup|start|restart)
     if [[ $action == setup ]]; then dc build migrate; fi

@@ -114,6 +114,14 @@ func (s *Sender) Send(parent context.Context, rawURL, eventID string, body, secr
 	if ValidateURL(rawURL) != nil {
 		return Response{}, ErrDestination
 	}
+	return s.sendSigned(parent, rawURL, eventID, body, secret, s.dialPinned)
+}
+
+// sendSigned shares the wire format and HTTP bounds. Callers validate the URL
+// first and supply their own policy for the actual dial.
+func (s *Sender) sendSigned(parent context.Context, rawURL, eventID string, body, secret []byte,
+	dialPinned func(context.Context, string, string, string) (net.Conn, error),
+) (Response, error) {
 	if len(secret) != 32 {
 		return Response{}, ErrDestination
 	}
@@ -141,7 +149,7 @@ func (s *Sender) Send(parent context.Context, rawURL, eventID string, body, secr
 		DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
 			// This transport is private to the request. Bind cancellation to
 			// it explicitly even when net/http starts a detached speculative dial.
-			return s.dialPinned(ctx, host, network, address)
+			return dialPinned(ctx, host, network, address)
 		},
 		TLSClientConfig:        &tls.Config{ServerName: host, RootCAs: s.roots, MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:    connectTimeout,

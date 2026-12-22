@@ -79,3 +79,11 @@ setup start stop restart doctor tenant key revoke backup:
 
 test-local:
 	bash tests/integration/local.sh
+
+INTERNAL_ACTIONS := internal-setup internal-start internal-stop internal-restart internal-doctor internal-tenant internal-key internal-revoke internal-backup internal-apply internal-list internal-cert
+.PHONY: $(INTERNAL_ACTIONS) test-internal
+$(INTERNAL_ACTIONS):
+	@bash deploy/local/relay.sh $@
+
+test-internal:
+	bash tests/integration/internal.sh

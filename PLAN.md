@@ -18,6 +18,7 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 | M11 | Final production readiness audit | local verification | M10 |
 | M12 | Release packaging and developer experience | local verification | M11 |
 | M13 | Self-hosted installation and operational automation | local verification | M12 |
+| M14 | Secure internal event delivery | isolated Docker | M13 |
 
 ## M0 — Foundation
 - Inspect installed Go, Docker, OS, git. Establish module, separate `cmd/relay-api`, `cmd/relay-worker`, `cmd/relay-admin` (CLI for bootstrap/migrations). Health endpoints only; no false readiness.
@@ -84,6 +85,11 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Prepare v0.1.0-rc.2. Provide one-command local installation from source, independent generated credentials, a dedicated persistent PostgreSQL volume, automatic forward migration and repeatable startup. Preserve existing manual stacks and keep dispatch disabled.
 - Support start, stop, restart, diagnosis, interactive tenant/key administration, on-demand encrypted backup and documented scheduling, recovery, upgrade and rollback. Never overwrite existing secrets, silently replace a missing volume or print credentials in diagnostics.
 - Exercise a disposable install, failure paths, restart persistence, backup integrity, package checks and the existing correctness, monitoring, integration, race, vulnerability and fuzz gates. No VPS, public release, production activation, scheduler installation or load matrix rerun.
+
+## M14 — Secure internal event delivery
+- Prepare v0.2.0-rc.1 and follow [ADR-0005](docs/adr/0005-internal-delivery.md). Keep public-only dispatch in standard binaries. Isolate the opt-in local internal worker, API, database, keys and networks from M13 and production.
+- Bind operator-managed subscriptions to tenant, canonical HTTPS URL, fixed service IP and a private CA. Apply configuration without rebuilding Relay. No arbitrary network destinations, public fallback, TLS bypass or tenant-controlled endpoint writes.
+- Verify two Docker services, no rebuild on addition, tenant isolation, signing, denial, retry, dead/replay, crash recovery, targeted measurements, existing correctness and release gates. No VPS, public deployment or full benchmark matrix.
 
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.
