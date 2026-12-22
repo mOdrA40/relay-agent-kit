@@ -1,5 +1,22 @@
 # Relay — Reliable Webhook Delivery Platform
 
+## Mencoba v0.1.0-rc.1
+
+Untuk memeriksa paket di laptop, jalankan `make release-smoke` dari
+checkout bersih dengan Go 1.27.5, Docker Linux, GNU Make, shell POSIX,
+tar, unzip dan sha256sum. Di Windows gunakan `mingw32-make release-smoke`
+dengan utilitas Git Bash di PATH. Tes membuat PostgreSQL sementara
+dan menjalankan API dalam container tanpa akses jaringan eksternal.
+
+- `make release` membuat ZIP Linux dan Windows amd64 beserta SHA256SUMS
+  di `dist/v0.1.0-rc.1/`. Pembuatan paket saja tidak memerlukan Docker.
+- `make release-check` membandingkan hasil build ulang. Paket yang sudah
+  ada tidak ditimpa. Jika berbeda, gunakan checkout bersih untuk menyelidiki.
+- [Panduan instalasi](docs/release/INSTALL.md) mencakup verifikasi checksum
+  dan versi. [Contoh Go](examples/publish/README.md) mencoba dua POST
+  dengan kunci idempotensi yang sama. [Catatan rilis](docs/release/rc.md)
+  menjelaskan batas dukungan dan langkah sebelum distribusi.
+
 [Audit M11](docs/release/readiness.md) merangkum bukti M0–M10 dan syarat
 sebelum menerima trafik pelanggan. Uji lokal belum membuktikan kapasitas
 HTTPS di jaringan tujuan atau pemulihan jika seluruh laptop hilang.

@@ -17,9 +17,16 @@ import (
 
 	"relay.local/relay/db/migrations"
 	"relay.local/relay/internal/config"
+	"relay.local/relay/internal/version"
 )
 
 func main() {
+	if handled, err := version.Print(os.Stdout, "relay-admin", os.Args[1:]); handled {
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	logger, logErr := config.Logger(os.Stderr, os.Getenv("RELAY_LOG_LEVEL"))
 	if logErr != nil {
 		logger.Error("invalid RELAY_LOG_LEVEL")

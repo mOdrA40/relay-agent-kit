@@ -16,6 +16,7 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 | M9 | Isolated HTTPS staging | local verification | M8 |
 | M10 | Monitoring, backup and disaster recovery | local verification | M9 |
 | M11 | Final production readiness audit | local verification | M10 |
+| M12 | Release packaging and developer experience | local verification | M11 |
 
 ## M0 — Foundation
 - Inspect installed Go, Docker, OS, git. Establish module, separate `cmd/relay-api`, `cmd/relay-worker`, `cmd/relay-admin` (CLI for bootstrap/migrations). Health endpoints only; no false readiness.
@@ -72,6 +73,11 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Review M0–M10 against the contracts, T01–T22, release checklist and evidence. Record findings, severity, disposition, residual risks and a separate decision for local verification and live traffic.
 - Fix confirmed critical/high findings within existing contracts. Require regression evidence, clean build, generation, lint, vulnerability, monitoring, integration, fault, recovery, race and fuzz checks. Block release on unresolved critical/high defects or failed required checks.
 - Reuse the historical M7 evidence with its original limitations. No performance rerun, external deployment, customer data or VPS. Site-specific verification remains an operator gate.
+
+## M12 — Release packaging and developer experience
+- Prepare v0.1.0-rc.1 for local evaluation. Provide a shared offline version flag, Linux and Windows amd64 binaries, allowlisted ZIP contents, dependency notices, SHA-256 checksums and a repeatable build check.
+- Document installation, local publishing with idempotency, upgrade and rollback boundaries. Test the sample, version flags, archive integrity, reproducibility, release image and existing correctness, integration, monitoring, race, vulnerability and fuzz gates.
+- Keep the M11 traffic hold. No VPS, public publication, tag, customer traffic or repeat of the performance matrix.
 
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

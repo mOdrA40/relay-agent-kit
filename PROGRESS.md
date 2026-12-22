@@ -1,6 +1,6 @@
 # Implementation progress
 
-Status as of 2026-12-22: [M11 readiness review](docs/release/readiness.md) covers M0–M10. Local Compose remains health-only for the worker. Target infrastructure verification is still required before customer traffic.
+Status as of 2026-12-22: [M12 local candidate](docs/release/rc.md) packages Relay v0.1.0-rc.1 for evaluation. Local Compose remains health-only for the worker. The [M11 site checks](docs/release/readiness.md) are still required before customer traffic.
 
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
@@ -16,6 +16,7 @@ Status as of 2026-12-22: [M11 readiness review](docs/release/readiness.md) cover
 | M9 HTTPS staging | PASS (isolated laptop) | Verified HTTPS ingress, signed receiver, retry, rejection and attempt counts. External deployment untested. |
 | M10 Monitoring, backup and disaster recovery | PASS (isolated laptop) | Verified private scrapes, alert rules, dashboard import, encrypted restore to a new cluster and signed delivery. Off-host survival and paging remain site checks. |
 | M11 Final production readiness audit | PASS (local gates) | Three medium findings addressed. [Site checks](docs/release/readiness.md) remain mandatory before customer traffic. |
+| M12 Release packaging and developer experience | PASS (local candidate) | Reproducible Linux and Windows amd64 ZIPs, SHA256SUMS, version checks and isolated publish smoke. No public release. |
 
 ## Evidence log (append, do not fabricate)
 
@@ -202,3 +203,12 @@ Status as of 2026-12-22: [M11 readiness review](docs/release/readiness.md) cover
 - Linux PostgreSQL integration race exited 0 (95.254s). Windows `mingw32-make test-fuzz` exited 0 on all three targets. Inspected the release container filesystem and runtime UID/GID 65532:65532. The application files comprised the three release binaries and the CA bundle, with no staging or simulated worker binary.
 - Final clean export `mingw32-make test-integration` exited 0. PostgreSQL 18.7 relay-admin 96.637s, Compose smoke, SIGKILL recovery 9s with fixture lease advancement, grants, TLS, Prometheus scrapes, TestStageHTTPS 3.46s, TestStageVerifier, TestRecoverySeed, TestRecoveryVerify and reconnect passed. Independent cluster drill excluded the post-backup marker. Backup age was at most 287 ms, API ready at 2949 ms and signed recovery verified at 4368 ms for this small synthetic dataset.
 - No VPS, WSL changes, external delivery, remote CI, deployment or push. Next gate before traffic is site verification of ingress, firewall, receiver load, paging, independent backup retrieval and recovery objectives. The laptop audit cannot establish those outcomes.
+
+### 2026-12-22 — M12 release packaging and developer experience
+
+- Started from `9b1bbd6` on dev. Prepared local [v0.1.0-rc.1](docs/release/rc.md) with a single embedded version shared by all three executables, tools/release, installation instructions, a local Go publish example, Make targets and a packaging job for CI. No schema, dependency, dispatch, authorization or API contract changes.
+- Windows `mingw32-make release-check` and `mingw32-make release-smoke` exited 0. Verified both ZIP checksums, compression and exact nine-file inventories. The extracted Windows binaries, Linux binaries and release container reported their expected name and version without credentials. The Linux archive ran four migrations and the sample against disposable PostgreSQL 18.7 with external networking disabled. Two HTTP 202 receipts matched, with one durable event and no eligible deliveries. The revoked key returned 401. A separately modified ZIP was rejected by the rebuild check without overwrite.
+- Initial Linux lint rejected deprecated runtime.GOROOT in the packaging tool. Switched to `go env GOROOT`. On the corrected export, Linux `make check`, focused benchmark race tests, tagged vet, lint, govulncheck and `make release-check` exited 0. Both vulnerability checks reported no vulnerabilities. Windows `go test -tags=integration -count=1 ./tools/release ./examples/publish ./internal/version` and `mingw32-make monitoring-check` exited 0.
+- Repeated builds on Windows and Linux produced identical local candidates in git-ignored `dist/v0.1.0-rc.1/`. SHA-256 for Linux amd64 was `c5eea1108ba20794c1353f90a90ffe9005ae41c4e7a088f60a885d80bd93bced`. Windows amd64 was `f3541ae8f0649242576e3d0f57a9d78941fc830276d7eebc3498cfdcf10ffa89`.
+- Windows `mingw32-make test-integration` exited 0 with PostgreSQL 18.7 (relay-admin 86.091s), fresh and repeat migration, Compose smoke, SIGKILL recovery (9s after fixture lease advancement), grants, TLS, Prometheus, TestStageHTTPS (4.39s), TestStageVerifier, TestRecoverySeed and TestRecoveryVerify. Independent-cluster recovery measured API readiness at 3499 ms and signed verification at 4989 ms on small synthetic data. Runtime sources were unchanged by the tooling lint fix. A final clean staged export repeated `mingw32-make release-smoke` with exit 0 and matched all three output files byte for byte.
+- Linux PostgreSQL integration race exited 0 (83.821s). Windows `mingw32-make test-fuzz` exited 0 for all three targets. The first combined runner recorded check exit 2 for the earlier lint finding. Its corrected separate check and release-check rerun exited 0. No VPS, remote CI, push, tag, deployment, WSL changes or 144-run benchmark repeat. Local ZIPs are unsigned. Before distribution review license rights and provenance. Before customer traffic complete the M11 site checks.

@@ -1,6 +1,6 @@
 SHELL := sh
 export GOTOOLCHAIN := go1.27.5
-.PHONY: check fmt-check generate generate-check lint test test-race test-integration test-fuzz vuln build smoke bench staging recovery monitoring-check
+.PHONY: check fmt-check generate generate-check lint test test-race test-integration test-fuzz vuln build smoke bench staging recovery monitoring-check release release-check
 
 check: fmt-check generate-check lint test test-race vuln build
 	go mod tidy -diff
@@ -8,7 +8,7 @@ check: fmt-check generate-check lint test test-race vuln build
 	go list -m all >/dev/null
 
 fmt-check:
-	@files=$$(gofmt -l cmd db internal) && { test -z "$$files" || { echo "$$files"; exit 1; }; }
+	@files=$$(gofmt -l cmd db internal examples tools) && { test -z "$$files" || { echo "$$files"; exit 1; }; }
 
 generate:
 	@test "$$(sqlc version)" = v1.31.1
@@ -62,3 +62,13 @@ recovery:
 
 monitoring-check:
 	sh deploy/monitoring/check.sh
+
+release:
+	go run ./tools/release
+
+release-check: release
+	go run ./tools/release -check
+
+.PHONY: release-smoke
+release-smoke: release-check
+	sh tests/integration/release.sh

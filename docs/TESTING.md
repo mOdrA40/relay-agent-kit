@@ -1,5 +1,17 @@
 # Verification strategy
 
+## M12 local release candidate
+
+Use `make release-smoke` on an amd64 host with Linux containers.
+It builds and rechecks both archives, tests their checksums and exact
+member names, and runs the extracted Linux binaries and example in an
+isolated PostgreSQL fixture. Require one event after two 202 responses,
+no deliveries without subscriptions and HTTP 401 after revocation.
+The fixture seeds a synthetic key digest because normal key creation
+requires a terminal. No production authentication setting changes.
+On Windows also run the [native version checks](release/INSTALL.md).
+The [release notes](release/rc.md) explain build inputs and limitations.
+
 ## M11 readiness audit
 
 Use the [audit evidence and site checklist](release/readiness.md).
