@@ -1,5 +1,13 @@
 # Verification strategy
 
+## M11 readiness audit
+
+Use the [audit evidence and site checklist](release/readiness.md).
+`make check` includes the alert counter baseline regression.
+`make test-integration` includes the production role and recovery failure
+tests. Run `make monitoring-check` separately for the rule expressions.
+The matrix is historical evidence and is not a timing gate.
+
 ## M10 monitoring and independent cluster restore
 
 Run `make monitoring-check` and `make recovery` on Linux or their

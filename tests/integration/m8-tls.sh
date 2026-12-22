@@ -66,11 +66,13 @@ expect_rejection() {
   grep -q 'API startup or shutdown failed' rejection.log
   if grep -Eq 'postgres(ql)?://|server.crt|/tmp/relay_api' rejection.log; then exit 1; fi
 }
-psql -Xq -h /tmp -v ON_ERROR_STOP=1 -c 'ALTER ROLE relay_api SET synchronous_commit=off'
+psql -Xq -h /tmp -v ON_ERROR_STOP=1 -c 'ALTER ROLE relay_api SET default_transaction_read_only=on'
+expect_rejection
+psql -Xq -h /tmp -v ON_ERROR_STOP=1 -c 'ALTER ROLE relay_api RESET default_transaction_read_only; ALTER ROLE relay_api SET synchronous_commit=off'
 expect_rejection
 psql -Xq -h /tmp -v ON_ERROR_STOP=1 -c 'ALTER ROLE relay_api RESET synchronous_commit; GRANT CREATE ON SCHEMA public TO relay_api'
 expect_rejection
-psql -Xq -h /tmp -v ON_ERROR_STOP=1 -c 'REVOKE CREATE ON SCHEMA public FROM relay_api'
+psql -Xq -h /tmp -v ON_ERROR_STOP=1 -c 'REVOKE CREATE ON SCHEMA public FROM relay_api; ALTER ROLE relay_api SET search_path=pg_catalog; ALTER ROLE relay_worker SET search_path=pg_catalog'
 DATABASE_URL_FILE=/tmp/relay_api ./relay-api &
 api=$!
 export RELAY_METRICS_ADDR=127.0.0.1:9091

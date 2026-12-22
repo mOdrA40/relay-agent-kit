@@ -22,7 +22,8 @@ if ! openssl cms -decrypt -binary -inform DER -in "$work/input.cms" \
   echo 'Backup decryption failed' >&2
   exit 1
 fi
-pg_restore --list "$work/archive" >/dev/null
+pg_restore --list "$work/archive" >/dev/null 2>&1 ||
+  { echo 'Backup archive unreadable' >&2; exit 1; }
 target=$(psql -XAtqw -v ON_ERROR_STOP=1 <<'SQL'
 SELECT current_database() WHERE NOT EXISTS (
   SELECT FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('public','information_schema')
@@ -36,4 +37,6 @@ SELECT current_database() WHERE NOT EXISTS (
 SQL
 )
 [[ $target = "$3" ]] || { echo 'Expected an empty recovery database' >&2; exit 1; }
-pg_restore --no-password --exit-on-error --single-transaction --dbname="$3" "$work/archive"
+# COPY errors may include row contents. Do not relay raw diagnostics to job logs.
+pg_restore --no-password --exit-on-error --single-transaction --dbname="$3" "$work/archive" >/dev/null 2>&1 ||
+  { echo 'Database restore failed' >&2; exit 1; }

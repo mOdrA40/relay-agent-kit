@@ -18,9 +18,12 @@ trap 'rm -f -- "$partial"; if [[ -n $metric ]]; then rm -f -- "$metric"; fi' EXI
 started=$(date +%s)
 name="relay-$(date -u +%Y%m%dT%H%M%SZ)-${partial##*.}.cms"
 # Fail the entire pipeline if either side fails. No plaintext dump file.
-pg_dump --no-password --format=custom --lock-wait-timeout=30s |
+if ! pg_dump --no-password --format=custom --lock-wait-timeout=30s 2>/dev/null |
   openssl cms -encrypt -binary -stream -outform DER -out "$partial" \
-    -aes-256-gcm -recip "$RELAY_BACKUP_CERT" -keyopt rsa_padding_mode:oaep
+    -aes-256-gcm -recip "$RELAY_BACKUP_CERT" -keyopt rsa_padding_mode:oaep 2>/dev/null; then
+  echo 'Database backup failed' >&2
+  exit 1
+fi
 test -s "$partial"
 digest=$(sha256sum < "$partial")
 ln -- "$partial" "$RELAY_BACKUP_DIR/$name"

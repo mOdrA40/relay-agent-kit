@@ -21,7 +21,8 @@ metric="$RELAY_TEXTFILE_DIR/relay_backup.prom"
 grep -Eq '^relay_backup_last_success_timestamp_seconds [0-9]+$' "$metric"
 cp "$metric" last-good
 if PGHOST=127.0.0.1 PGSSLMODE=disable bash backup.sh >/dev/null 2>&1; then exit 1; fi
-if PGDATABASE=missing_database bash backup.sh >/dev/null 2>&1; then exit 1; fi
+if PGDATABASE=missing_database bash backup.sh >rejected.log 2>&1; then exit 1; fi
+test "$(cat rejected.log)" = 'Database backup failed'
 cmp "$metric" last-good
 test "$(find inventory -name '*.cms' | wc -l)" = 1
 # This committed sentinel must fall outside the restored snapshot.
@@ -50,13 +51,15 @@ reject_restore() {
   local reason=$1
   shift
   if bash restore.sh "$@" >rejected.log 2>&1; then exit 1; fi
-  grep -Fxq "$reason" rejected.log
+  test "$(cat rejected.log)" = "$reason"
 }
 head -c 256 "$archive" > truncated.cms
 PGDATABASE=postgres reject_restore 'Refusing system database' "$archive" "$digest" postgres
 PGHOST=127.0.0.1 PGSSLMODE=disable reject_restore 'Use a trusted local socket or verified TLS host' "$archive" "$digest" "$PGDATABASE"
 reject_restore 'Backup digest mismatch' truncated.cms "$digest" "$PGDATABASE"
 RELAY_RECOVERY_KEY=/tmp/server.key reject_restore 'Backup decryption failed' "$archive" "$digest" "$PGDATABASE"
+# A valid dump must reach pg_restore and fail without exposing its diagnostics.
+PGOPTIONS='-c default_transaction_read_only=on' reject_restore 'Database restore failed' "$archive" "$digest" "$PGDATABASE"
 test "$(sql "SELECT to_regclass('public.events') IS NULL")" = t
 bash restore.sh "$archive" "$digest" "$PGDATABASE"
 reject_restore 'Expected an empty recovery database' "$archive" "$digest" "$PGDATABASE"

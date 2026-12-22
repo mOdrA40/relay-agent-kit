@@ -29,8 +29,11 @@ and verify alert delivery, independent backup custody and a timed restore.
    server access to the approved networks and require TLS and SCRAM logins.
    Each new API and worker connection checks the session identity, TLS,
    role attributes and memberships, database and public schema CREATE
-   privileges, primary status, fsync, full-page writes and synchronous
-   local commit. Monitor changes during existing sessions separately.
+   privileges, primary status, writable transaction mode, fsync, full-page
+   writes and synchronous local commit. Production API and worker pools
+   set `search_path` to `pg_catalog, public, pg_temp` on connection.
+   Monitor changes during existing sessions separately. Check actual
+   grants and admission with a signed canary before routing traffic.
    See [PostgreSQL certificate verification](https://www.postgresql.org/docs/18/libpq-ssl.html).
 3. Provision the same canonical base64 32-byte master key and matching ID
    for API, worker and endpoint rotation. Use a secret manager or protected

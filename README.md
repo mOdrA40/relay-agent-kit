@@ -1,5 +1,9 @@
 # Relay — Reliable Webhook Delivery Platform
 
+[Audit M11](docs/release/readiness.md) merangkum bukti M0–M10 dan syarat
+sebelum menerima trafik pelanggan. Uji lokal belum membuktikan kapasitas
+HTTPS di jaringan tujuan atau pemulihan jika seluruh laptop hilang.
+
 Compose lokal menjalankan worker dalam mode pemeriksaan kesehatan. Untuk staging dan produksi, gunakan [panduan produksi M8](docs/runbooks/PRODUCTION.md) dan [Compose terpisah](compose.production.yaml). Siapkan PostgreSQL dengan TLS, file kredensial per role, proxy TLS dan firewall egress sebelum mengaktifkan pengiriman. [ADR-0002](docs/adr/0002-production.md) menjelaskan batas tanggung jawab operator.
 
 ## Monitoring dan pemulihan di laptop

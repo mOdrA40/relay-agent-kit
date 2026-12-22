@@ -94,6 +94,12 @@ metric covers local creation only. A collector or inventory failure can
 leave a complete archive even if the job returned nonzero. Investigate
 the exit status and inventory before retrying.
 
+The scripts suppress raw pg_dump and pg_restore diagnostics because
+database errors can include row data. On a generic failure, check the
+job stage, access rights, free space, transaction mode and client version.
+Keep server logs restricted and review PostgreSQL error logging separately.
+Do not enable shell tracing or forward raw database logs to alert channels.
+
 For automation, schedule the command daily under the dedicated account
 with an approved scheduler. Example crontab using a protected wrapper that
 loads the above settings and records the receipt:

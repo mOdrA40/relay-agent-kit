@@ -10,6 +10,23 @@ import (
 	"time"
 )
 
+func TestAlertCountersStartAtZero(t *testing.T) {
+	m := New()
+	before := scrape(t, m)
+	m.Finalized("permanent", time.Second)
+	labels := []string{`relay_delivery_attempts_total{outcome="permanent"}`}
+	for _, op := range []string{"authenticate", "api_store", "claim", "dispatch_check", "finalize", "reap", "other"} {
+		labels = append(labels, `relay_db_errors_total{operation="`+op+`"}`)
+		m.DBError(op)
+	}
+	after := scrape(t, m)
+	for _, label := range labels {
+		if !strings.Contains(before, label+" 0\n") || !strings.Contains(after, label+" 1\n") {
+			t.Errorf("expected initial zero and first increment for %s", label)
+		}
+	}
+}
+
 func scrape(t *testing.T, m *Metrics) string {
 	t.Helper()
 	w := httptest.NewRecorder()

@@ -77,5 +77,6 @@ Local Compose keeps the worker health-only and tests a separate executable.
 Before enabling dispatch, apply the production firewall, protected DB login,
 TLS and secret requirements in the [operations runbook](../runbooks/OPERATIONS.md).
 A local test cannot verify a deployment's egress or live receiver behavior.
-Restore rehearsal preserves grants and queue data in a separate disposable
-database on the same PostgreSQL cluster. It does not restore a whole host.
+The original restore test reuses the PostgreSQL cluster. M10 also
+restores to a fresh cluster on the same machine. Neither simulates loss
+of the entire host. See the [M11 readiness decision](readiness.md).

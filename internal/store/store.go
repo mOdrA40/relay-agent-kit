@@ -76,6 +76,7 @@ func checkProductionSession(parent context.Context, conn *pgx.Conn) error {
 		AND current_setting('full_page_writes') = 'on'
 		AND current_setting('synchronous_commit') IN ('on','local','remote_write','remote_apply')
 		AND NOT pg_is_in_recovery()
+		AND current_setting('transaction_read_only') = 'off'
 		AND EXISTS (SELECT FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
 		AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
 		AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid)
@@ -97,6 +98,10 @@ func openPool(ctx context.Context, dsn string, timeout time.Duration, maxConns i
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cfg.AfterConnect = afterConnect
+	if afterConnect != nil {
+		// Match the reviewed production grants regardless of role defaults.
+		cfg.ConnConfig.RuntimeParams["search_path"] = "pg_catalog, public, pg_temp"
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, errors.New("cannot initialize database pool")

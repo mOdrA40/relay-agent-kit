@@ -39,6 +39,11 @@ func NewWithQueue(source func(context.Context) (map[string]int64, float64, error
 		inFlight: prometheus.NewGauge(prometheus.GaugeOpts{Name: "relay_worker_in_flight", Help: "Claims currently being processed in this worker."}),
 		reaped:   prometheus.NewCounter(prometheus.CounterOpts{Name: "relay_worker_reaped_total", Help: "Expired leases recovered and overdue queued deliveries swept by this worker."}),
 	}
+	// Give increase() a baseline on the first healthy scrape, before failures.
+	m.attempts.WithLabelValues("permanent")
+	for _, op := range []string{"authenticate", "api_store", "claim", "dispatch_check", "finalize", "reap", "other"} {
+		m.dbErrors.WithLabelValues(op)
+	}
 	reg.MustRegister(m.accepted, m.attempts, m.delivery, m.http, m.dbErrors, m.inFlight, m.reaped)
 	if source != nil {
 		reg.MustRegister(&queueCollector{

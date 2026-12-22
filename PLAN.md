@@ -15,6 +15,7 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 | M8 | Production configuration and security hardening | local verification | M7.1 |
 | M9 | Isolated HTTPS staging | local verification | M8 |
 | M10 | Monitoring, backup and disaster recovery | local verification | M9 |
+| M11 | Final production readiness audit | local verification | M10 |
 
 ## M0 — Foundation
 - Inspect installed Go, Docker, OS, git. Establish module, separate `cmd/relay-api`, `cmd/relay-worker`, `cmd/relay-admin` (CLI for bootstrap/migrations). Health endpoints only; no false readiness.
@@ -66,6 +67,11 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Follow [ADR-0004](docs/adr/0004-recovery.md). Validate private API and worker scrapes, actionable alert rules and a dashboard. Add encrypted logical backups with an independent integrity receipt, a success timestamp and a guarded empty-database restore.
 - Rehearse source shutdown and restore into a newly initialized PostgreSQL cluster with new role credentials. Verify schema, grants, pending work, attempts, idempotency, original bytes, signing key recovery, probe behavior and signed HTTPS delivery. Reject altered archives, wrong keys and populated targets. Record observed recovery timings and data outside the snapshot.
 - Run monitoring checks, recovery, correctness, integration, race, fuzz and security gates locally. No customer data, external alerts, deployment, production schedule activation, destructive restore or benchmark matrix. Verify off-host retention, notification routing and representative recovery objectives separately.
+
+## M11 — Final production readiness audit
+- Review M0–M10 against the contracts, T01–T22, release checklist and evidence. Record findings, severity, disposition, residual risks and a separate decision for local verification and live traffic.
+- Fix confirmed critical/high findings within existing contracts. Require regression evidence, clean build, generation, lint, vulnerability, monitoring, integration, fault, recovery, race and fuzz checks. Block release on unresolved critical/high defects or failed required checks.
+- Reuse the historical M7 evidence with its original limitations. No performance rerun, external deployment, customer data or VPS. Site-specific verification remains an operator gate.
 
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.
