@@ -50,6 +50,10 @@ memeriksa setiap lima menit dan menunggu Docker dibuka manual. Backup terenkrips
 pukul 03.00 menjeda API dan worker sementara. `internal-stop` tetap
 dihormati. Simpan arsip serta kunci pemulihan di media terpisah.
 
+Untuk [jurnal Git lokal dan ekspor USB](docs/runbooks/JOURNAL.md),
+gunakan profil internal pada instalasi dengan daftar rute kosong. Sinkronisasi
+mengikuti cabang lokal `dev` tanpa memasang hook atau menghubungi remote.
+
 ## Mencoba v0.2.0-rc.1
 
 Untuk memeriksa paket di laptop, jalankan `make release-smoke` dari

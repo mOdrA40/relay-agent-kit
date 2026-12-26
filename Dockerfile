@@ -34,7 +34,7 @@ USER 65532:65532
 ENTRYPOINT ["/staging.test"]
 
 FROM build AS internal-build
-RUN CGO_ENABLED=0 go build -mod=readonly -tags=internaldelivery -trimpath -buildvcs=false -o /private/ ./cmd/... ./internal/cmd/apply
+RUN CGO_ENABLED=0 go build -mod=readonly -tags=internaldelivery -trimpath -buildvcs=false -o /private/ ./cmd/... ./internal/cmd/apply ./internal/cmd/journal ./internal/cmd/journalkey
 
 FROM scratch AS internal-runtime
 COPY --from=internal-build /private/ /bin/

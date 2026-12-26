@@ -1,6 +1,11 @@
 # Sourced only by the managed internal wrapper under its exclusive lock.
 # Neither the recovery key nor a plaintext database dump enters Docker build inputs.
 snapshot=(compose.env ca.crt ca.key services.json current keys tls)
+format=internal-v1
+if [[ -d $state/journal ]]; then
+  snapshot+=(journal)
+  format=internal-v2
+fi
 
 check_snapshot() {
   local bad cert_public key_public
@@ -25,6 +30,7 @@ full_backup() (
   check_snapshot
   dc exec -T postgres pg_isready -q -U postgres -d relay
   dc stop api worker
+  if [[ $format == internal-v2 ]]; then dc stop journal; fi
   echo 'API and dispatch paused. Use internal-start after backup if safe.' >&2
   dc run --rm --no-deps -T verify
   work=$(mktemp -d "$dest/.relay-internal.XXXXXXXX")
@@ -33,7 +39,7 @@ full_backup() (
   source deploy/local/backup.sh > "$work/receipt"
   read -r _ dbname < "$work/receipt"
   mv "$work/$dbname" "$work/db.cms"
-  printf 'internal-v1 %s\n' "$version" > "$work/version"
+  printf '%s %s\n' "$format" "$version" > "$work/version"
   tar -cf - -C "$state" "${snapshot[@]}" -C "$work" version |
     openssl cms -encrypt -binary -stream -outform DER \
       -aes-256-gcm -recip "$RELAY_BACKUP_CERT" -keyopt rsa_padding_mode:oaep > "$work/state.cms" ||
@@ -67,8 +73,13 @@ prepare_restore() {
     tar -xOf "$state/lock/input" "$part.cms" > "$state/lock/$part.cms"
     decrypt_member "$part" >/dev/null || fail 'Recovery authentication failed'
   done
+  saved_version=$(decrypt_member state | tar -xOf - version)
+  case "$saved_version" in
+    "internal-v1 $version") ;;
+    "internal-v2 $version") snapshot+=(journal); format=internal-v2 ;;
+    *) fail 'Use the original release for recovery' ;;
+  esac
   decrypt_member state | tar --no-same-owner --no-same-permissions -xf - -C "$state" "${snapshot[@]}" version
-  [[ $(cat "$state/version") == "internal-v1 $version" ]] || fail 'Use the original release for recovery'
   check_snapshot
   chmod 600 "$config"
   chmod 755 "$state/current"

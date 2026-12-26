@@ -82,8 +82,13 @@ test-local:
 
 INTERNAL_ACTIONS := internal-setup internal-start internal-stop internal-restart internal-doctor internal-tenant internal-key internal-revoke internal-backup internal-apply internal-list internal-cert
 INTERNAL_ACTIONS += internal-backup-full internal-restore
+INTERNAL_ACTIONS += internal-journal-init internal-journal-sync
 INTERNAL_ACTIONS += internal-enable internal-disable internal-status internal-reconcile internal-scheduled-backup
 .PHONY: test-laptop bench-laptop
+.PHONY: test-journal
+test-journal:
+	bash tests/integration/journal.sh
+
 bench-laptop:
 	bash tests/integration/internal.sh capacity
 

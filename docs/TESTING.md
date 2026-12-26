@@ -243,6 +243,17 @@ and `powershell.exe -NoProfile -File tests/laptop-tasks.ps1` separately.
 Include `go test -race -tags=internaldelivery ./cmd/relay-worker ./internal/registry ./internal/cmd/apply`
 because the default binaries do not include the private sender.
 
+## Git journal and removable backup (M20)
+
+`make test-journal` uses temporary Git commits, a dedicated tenant and
+isolated subnet 172.30.86.0/24. It checks repeat sync, credential and
+receipt recovery from a copied archive, fresh storage and a new signed
+delivery after restore. `go test -race ./internal/cmd/journal` exercises
+concurrent deduplication and malformed or unsigned requests.
+`powershell.exe -NoProfile -File tests/laptop-offline.ps1` uses disposable
+certificates, real CMS encryption and simulated disk discovery. This test
+cannot certify a physical USB copy. See [operator steps](runbooks/JOURNAL.md).
+
 ## Benchmark (M7)
 
 Record CPU/RAM/OS, Go/PG patch, DB settings, pool, worker count, disk, payload, fanout, receiver delay, source commit, run parameters. Use isolated receiver and DB; test 1 endpoint and 5 endpoints/event separately, 1KiB and 64KiB. Warm up 30s, measure 2–5 min, drain, repeat >=3. Run normal, slow (e.g. 500ms), and failure (e.g. 10% 503) profiles. Use k6 open-model arrival rates 100/250/500/1000 events/s with quotas explicitly adjusted in isolated benchmark config. Track accepted rate, end-to-end delivery rate, p50/p95/p99 ingestion and dispatch latency, queue lag/depth, retry/duplicate rates, CPU/RAM and DB connections. Check event counts/delivery state reconciliation after drain. Benchmark target: 1000 accepted events/s sustained for 2 min, single endpoint, 1KiB, p95 ingestion <100ms and no loss of committed events; not a guarantee, disclose misses and saturated resource. Separate correctness from performance; never bypass durable commit, quotas, signing or security to hit score. If using isolated test transport, label that profile clearly; do not equate with production HTTPS performance.

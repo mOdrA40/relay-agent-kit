@@ -1,7 +1,7 @@
 # Use the Bash supplied by Git for Windows, even when WSL is first on PATH.
 param(
     [Parameter(Mandatory, Position=0)]
-    [ValidateSet('setup','start','stop','restart','doctor','tenant','key','revoke','backup','internal-setup','internal-start','internal-stop','internal-restart','internal-doctor','internal-tenant','internal-key','internal-revoke','internal-backup','internal-backup-full','internal-restore','internal-apply','internal-list','internal-cert','internal-enable','internal-disable','internal-status','internal-reconcile','internal-scheduled-backup')]
+    [ValidateSet('setup','start','stop','restart','doctor','tenant','key','revoke','backup','internal-setup','internal-journal-init','internal-journal-sync','internal-start','internal-stop','internal-restart','internal-doctor','internal-tenant','internal-key','internal-revoke','internal-backup','internal-backup-full','internal-restore','internal-apply','internal-list','internal-cert','internal-enable','internal-disable','internal-status','internal-reconcile','internal-scheduled-backup')]
     [string]$Action,
     [ValidatePattern('^relayinternal[0-9a-f]{20}$')][string]$ExpectedProject
 )

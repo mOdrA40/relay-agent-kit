@@ -65,7 +65,9 @@ laptop_action() {
   dc up "${options[@]}" postgres
   dc run --rm --no-deps -T verify
   dc up "${options[@]}" --no-deps api worker
+  journal_up
   doctor
   if [[ $action == enable ]]; then touch "$state/laptop-enabled"; fi
   rm -f "$state/paused"
+  if [[ $action == reconcile && -f $state/journal-enabled && ! -e $state/backup-due ]]; then journal_sync; fi
 }

@@ -44,12 +44,14 @@ internal_action() {
       cp "$state/candidate/$item" "$state/current/$item"
       chmod 644 "$state/current/$item"
     done
+    if [[ -d $journal ]]; then journal_config; fi
     rm "$state/applying"
     cat "$state/current/routes"
   else
     [[ ! -e $state/applying && -f $state/current/routes ]] || fail 'Complete internal-apply before starting'
     dc up -d --wait --wait-timeout 90 postgres
   fi
+  journal_up
   dc up -d --no-build --no-deps --wait --wait-timeout 90 api worker
   doctor
 }

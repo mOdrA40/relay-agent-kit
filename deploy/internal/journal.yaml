@@ -1,0 +1,33 @@
+services:
+  journal:
+    image: ${COMPOSE_PROJECT_NAME}-app:${RELAY_MANAGED_VERSION}
+    pull_policy: never
+    user: "${RELAY_OWNER_UID}:${RELAY_OWNER_GID}"
+    entrypoint: ["/bin/journal"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    cpus: 0.25
+    mem_limit: 96m
+    pids_limit: 64
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"
+    networks:
+      receivers:
+        ipv4_address: ${RELAY_JOURNAL_IP:?missing journal address}
+        aliases: [journal.relay.internal]
+    volumes:
+      - ./.relay-internal/tls/journal:/tls:ro
+      - ./.relay-internal/ca.crt:/ca.crt:ro
+      - ./.relay-internal/keys/${RELAY_JOURNAL_TENANT:?missing tenant}/${RELAY_JOURNAL_ENDPOINT:?missing endpoint}:/run/receiver:ro
+      - ./.relay-internal/journal/entries:/entries
+    healthcheck:
+      test: ["CMD", "/bin/journal", "ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 10

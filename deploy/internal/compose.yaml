@@ -38,6 +38,22 @@ services:
     networks: [default, receivers]
     healthcheck:
       test: ["CMD", "/bin/relay-worker", "readycheck"]
+  journalkey:
+    profiles: [operator]
+    image: ${COMPOSE_PROJECT_NAME}-app:${RELAY_MANAGED_VERSION}
+    pull_policy: never
+    user: "${RELAY_OWNER_UID}:${RELAY_OWNER_GID}"
+    entrypoint: ["/bin/journalkey"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: none
+    environment:
+      RELAY_ENV: local
+      DATABASE_URL: postgres://relay_admin:${ADMIN_PASSWORD:?missing admin credential}@postgres:5432/relay?sslmode=disable
+    volumes:
+      - ./.relay-internal/journal:/publisher
   verify:
     profiles: [operator]
     image: ${COMPOSE_PROJECT_NAME}-app:${RELAY_MANAGED_VERSION}

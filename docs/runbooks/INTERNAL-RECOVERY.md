@@ -33,6 +33,9 @@ konfigurasi aktif, daftar rute, seluruh kunci endpoint, TLS dan CA privat.
 Folder kandidat dibangun lagi dari konfigurasi pada apply berikutnya.
 Token milik penerbit, volume aplikasi penerima dan `.relay-receivers/`
 dikelola pemilik layanan masing-masing. Cadangkan secara terpisah.
+Pengecualian khusus [jurnal Git bawaan](JOURNAL.md) memakai format
+internal-v2 yang menyimpan token dan tanda terima jurnal di state.cms.
+Pembaca M20 juga menerima format internal-v1 tanpa jurnal.
 Perintah ini tidak memperbarui metrik backup DB biasa.
 
 4. Simpan SHA-256 yang dicetak, nama arsip, revisi source, waktu, versi

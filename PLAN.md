@@ -111,5 +111,9 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Limit endpoint concurrency in the single internal dispatcher per ADR 0006. Preserve tenant fences, retry policy, signature validation, quotas and public dispatch semantics. Repeat M18 and overload one receiver. Require normal p95 below 2 seconds on both receivers during the M18 mixed load, and on the unaffected receiver under overload. Verify saturated work stays pending without burning attempts.
 - Review local authorization, recovery key pairing, backup age, task scheduling and crash recovery. Exercise real database and isolated recovery gates. Verify local activation and record explicit operating limits and a release decision. No remote deployment, Windows reboot or public traffic.
 
+## M20 — Local project integration and offline recovery
+- Use this repository's real dev branch as the first local producer. Publish commit IDs only to a dedicated tenant. Verify signed HTTPS journal receipts, replay safety, restarts and restore. No other repository changes or automatic Docker launch.
+- Include journal receipts, publisher identity and cursor in encrypted recovery state. Export a fresh verified archive to explicitly selected independent USB storage without the recovery key. Verify the copy against a separately recorded digest. Distinguish a local rehearsal from physical export and disconnection. No live business integration or device-loss claim without separate evidence.
+
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, multi-worker endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

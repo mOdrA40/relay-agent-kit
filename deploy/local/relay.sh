@@ -22,10 +22,11 @@ if [[ $action == internal-* ]]; then
   RELAY_OWNER_GID=$(id -g)
   export RELAY_OWNER_UID RELAY_OWNER_GID
   source deploy/internal/functions.sh
+  source deploy/internal/journal.sh
 fi
 case "$action" in
   setup|start|stop|restart|doctor|tenant|key|revoke|backup) ;;
-  apply|cert|list|backup-full|restore|enable|disable|reconcile|scheduled-backup|status) [[ $state == .relay-internal ]] || fail 'Internal command only' ;;
+  apply|cert|list|backup-full|restore|enable|disable|reconcile|scheduled-backup|status|journal-init|journal-sync) [[ $state == .relay-internal ]] || fail 'Internal command only' ;;
   *) fail 'Expected setup, start, stop, restart, doctor, tenant, key, revoke or backup' ;;
 esac
 [[ $# == 1 ]] || fail 'Unexpected arguments'
@@ -113,6 +114,9 @@ binding=$(docker volume inspect --format '{{index .Labels "relay.local.config"}}
 dc() {
   docker compose --env-file "$config" -p "$project" -f compose.yaml -f deploy/local/compose.yaml "${extra[@]}" "$@"
 }
+if [[ $state == .relay-internal && $action != apply && $action != setup ]]; then
+  if [[ -d $journal || -e $state/journal-enabled ]]; then journal_config; fi
+fi
 dc config -q || fail 'Invalid managed Compose configuration'
 doctor() {
   dc exec -T postgres pg_isready -q -U postgres -d relay || fail 'PostgreSQL unavailable'
@@ -123,6 +127,7 @@ doctor() {
   if [[ $state == .relay-internal ]]; then
     dc exec -T worker /bin/relay-worker readycheck || fail 'Internal worker unavailable'
     dc exec -T worker /bin/relay-worker metricscheck || fail 'Internal worker metrics unavailable'
+    if [[ -d $journal ]]; then dc exec -T journal /bin/journal ready || fail 'Journal unavailable'; fi
   elif dc exec -T worker /bin/relay-worker readycheck >/dev/null 2>&1; then
     fail 'Unexpected dispatch readiness in local mode'
   fi
@@ -143,6 +148,8 @@ if [[ $state == .relay-internal ]]; then
   if [[ $action != restore && -e $state/restoring ]]; then fail 'Incomplete restore. Keep this installation offline.'; fi
   source deploy/internal/laptop.sh
   case "$action" in
+    journal-init) journal_init; exit 0 ;;
+    journal-sync) journal_sync; exit 0 ;;
     enable|disable|status|scheduled-backup|reconcile) laptop_action; exit 0 ;;
     stop) pause_laptop; dc stop; exit 0 ;;
     backup-full) source deploy/internal/recovery.sh; pause_laptop; full_backup; exit 0 ;;
