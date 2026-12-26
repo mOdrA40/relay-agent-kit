@@ -46,6 +46,8 @@ mkdir "$tmp/archives"
 for dir in source bad-digest bad-key restored; do
   mkdir "$tmp/$dir"
   cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy examples "$tmp/$dir/"
+  # PostgreSQL reads these tracked bind mounts as a different UID.
+  chmod 0644 "$tmp/$dir/deploy"/{init,roles}.sql "$tmp/$dir/deploy"/internal/worker.sql
 done
 cd "$tmp/source"
 export RELAY_BACKUP_CERT=../recipient.crt RELAY_BACKUP_DIR=../archives RELAY_RECOVERY_KEY=../recipient.key

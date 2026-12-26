@@ -15,6 +15,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "${tmp:?}"' EXIT
 mkdir "$tmp/src"
 cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy examples "$tmp/src/"
+# PostgreSQL reads these tracked bind mounts as a different UID.
+chmod 0644 "$tmp/src/deploy"/{init,roles}.sql "$tmp/src/deploy"/internal/worker.sql
 cp -R tests/integration/receiverprobe "$tmp/src/"
 if [[ ${1:-} == capacity ]]; then
   cp bench/laptop.sh "$tmp/src/"

@@ -32,6 +32,8 @@ trap 'echo "M20 drill failed at line $LINENO" >&2' ERR
 for dir in source restored; do
   mkdir "$tmp/$dir"
   cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy "$tmp/$dir/"
+  # PostgreSQL reads these tracked bind mounts as a different UID.
+  chmod 0644 "$tmp/$dir/deploy"/{init,roles}.sql "$tmp/$dir/deploy"/internal/worker.sql
 done
 mkdir "$tmp/archives" "$tmp/media"
 cd "$tmp/source"

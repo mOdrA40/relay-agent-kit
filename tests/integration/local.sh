@@ -6,6 +6,8 @@ export MSYS_NO_PATHCONV=1
 tmp=$(mktemp -d)
 mkdir "$tmp/src" "$tmp/archives"
 cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy "$tmp/src/"
+# PostgreSQL reads these tracked bind mounts as a different UID.
+chmod 0644 "$tmp/src/deploy"/{init,roles}.sql
 cd "$tmp/src"
 config=.relay-local/compose.env
 RELAY_MANAGED_VERSION=$(cat internal/version/VERSION)

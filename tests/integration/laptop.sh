@@ -10,6 +10,8 @@ unset RELAY_LOCAL_PORT RELAY_MASTER_KEY_B64 RELAY_MASTER_KEY_ID RELAY_SERVICE_SU
 tmp=$(mktemp -d)
 mkdir "$tmp/src" "$tmp/archives"
 cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy "$tmp/src/"
+# PostgreSQL reads these tracked bind mounts as a different UID.
+chmod 0644 "$tmp/src/deploy"/{init,roles}.sql "$tmp/src/deploy"/internal/worker.sql
 cd "$tmp/src"
 state=.relay-internal
 config=$state/compose.env
