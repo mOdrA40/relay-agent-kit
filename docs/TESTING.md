@@ -17,6 +17,36 @@ outer shell or a Docker outage can still leave resources behind. Check
 ownership before removing leftovers. Shared BuildKit caches are deliberately
 outside these traps. No scheduled global prune runs on the laptop.
 
+### Windows build cache
+
+Before Compose integration, staging, recovery, laptop and journal tests,
+the laptop benchmark and the Windows kit drill, Make runs
+`relay-cache-maintenance` once per invocation on Windows. It uses the local
+`desktop-linux` named pipe only while Docker Desktop is open. No extra
+scheduled task, login process or change to the backup/watchdog is needed.
+Direct shell calls bypass the Make hook.
+
+The automatic sweep considers private, reclaimable BuildKit records last
+used at least seven days ago. It recognizes specific Relay build commands
+and their immediate Go build parent only when all observed children match.
+It rechecks each full ID and applies the BuildKit age filter on deletion.
+Unknown steps, shared layers and generic module caches can remain.
+This is retention by age, not a disk quota. Subsequent builds can take longer.
+The sweep never manages images, containers, networks or volumes.
+
+- Preview aged records with `powershell.exe -NoProfile -File deploy/laptop/build-cache.ps1 -Automatic`.
+- Run the same policy with `mingw32-make relay-cache-maintenance`.
+- Omitting `-Automatic` previews eligible records of every age. Adding
+  `-Apply` to that manual command also removes recent eligible cache.
+- Run `powershell.exe -NoProfile -File tests/laptop-build-cache.ps1` for
+  simulated policy and command checks without contacting a daemon.
+
+Keep the current and rollback image tags, both managed configuration
+directories and their named PostgreSQL volumes. A retired local profile
+with its containers removed has zero volume links. Global volume pruning
+could destroy that database. To reuse the old profile, review its matching
+source revision, configuration and backup before rebuilding it.
+
 ## M17 laptop
 
 Run `make test-laptop` with a free 172.30.84.0/24 subnet. It uses a

@@ -1,5 +1,16 @@
 SHELL := sh
+.DEFAULT_GOAL := check
 export GOTOOLCHAIN := go1.27.5
+
+# Only the Windows checkout uses the local Docker Desktop cache. Run once
+# per Make invocation, independently of fixture cleanup and live services.
+ifeq ($(OS),Windows_NT)
+.PHONY: relay-cache-maintenance
+test-integration test-local test-internal test-internal-recovery test-laptop test-journal bench-laptop staging recovery release-laptop-windows: | relay-cache-maintenance
+relay-cache-maintenance:
+	@powershell.exe -NoProfile -NonInteractive -File deploy/laptop/build-cache.ps1 -Automatic -Apply
+endif
+
 .PHONY: check fmt-check generate generate-check lint test test-race test-integration test-fuzz vuln build smoke bench staging recovery monitoring-check release release-check
 
 check: fmt-check generate-check lint test test-race vuln build
