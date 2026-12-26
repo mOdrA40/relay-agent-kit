@@ -101,6 +101,23 @@ esac
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$config")
 [[ $project =~ ^${prefix}[0-9a-f]{20}$ ]] || fail 'Invalid managed project identity'
 [[ -z ${RELAY_EXPECTED_PROJECT:-} || $RELAY_EXPECTED_PROJECT == "$project" ]] || fail 'Scheduled project mismatch'
+if [[ $state == .relay-internal && $fresh == no && $action != setup ]]; then
+  # A checkout update must not switch the watchdog or backup to an uninstalled image.
+  # RC1 predates the version marker. Only recognize this project's exact RC1 tag.
+  if [[ -f $state/installed-version ]]; then
+    installed=$(cat "$state/installed-version")
+  elif [[ $(docker inspect --type container -f '{{.Config.Image}}' "$project-api-1" 2>/dev/null | tr -d '\r' || true) == "$project-app:v0.2.0-rc.1" ]]; then
+    installed=v0.2.0-rc.1
+  else
+    installed=$version
+  fi
+  if [[ $installed != "$version" ]]; then
+    [[ $installed == v0.2.0-rc.1 && $version == v0.2.0-rc.2 ]] || fail 'Incompatible installed version'
+    [[ $action != enable && $action != journal-init ]] || fail 'Run internal-setup for a planned upgrade first'
+    version=$installed
+    export RELAY_MANAGED_VERSION="$version"
+  fi
+fi
 volume=${project}_pgdata
 fingerprint=$(sha256sum < "$config")
 fingerprint=${fingerprint%% *}

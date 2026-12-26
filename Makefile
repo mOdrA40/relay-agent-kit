@@ -69,7 +69,10 @@ release:
 release-check: release
 	go run ./tools/release -check
 
-.PHONY: release-smoke
+.PHONY: release-smoke release-laptop-windows
+release-laptop-windows: release-check
+	bash tests/integration/laptop-windows.sh --kit
+
 release-smoke: release-check
 	sh tests/integration/release.sh
 

@@ -54,4 +54,8 @@ internal_action() {
   journal_up
   dc up -d --no-build --no-deps --wait --wait-timeout 90 api worker
   doctor
+  if [[ $action == setup ]]; then
+    printf '%s\n' "$version" > "$state/version.new"
+    mv -f "$state/version.new" "$state/installed-version"
+  fi
 }

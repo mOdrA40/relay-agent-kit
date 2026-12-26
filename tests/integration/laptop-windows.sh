@@ -7,7 +7,20 @@ export MSYS_NO_PATHCONV=1 RELAY_SETUP_PORT=0 RELAY_SETUP_OCTET=85
 case $(uname -s) in MINGW*|MSYS*) ;; *) echo 'Requires Git Bash on Windows' >&2; exit 1 ;; esac
 tmp=$(mktemp -d)
 mkdir "$tmp"/{src,operator,appdata}
-cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy relay.ps1 "$tmp/src/"
+if [[ ${1:-} == --kit ]]; then
+  version=$(cat internal/version/VERSION)
+  zip="relay-$version-laptop-windows-amd64.zip"
+  (cd "dist/$version" && grep -F "  $zip" SHA256SUMS | sha256sum -c -)
+  export RELAY_TEST_KIT="$(pwd -W)/dist/$version/$zip"
+  export RELAY_TEST_EXTRACT="$(cd "$tmp/src" && pwd -W)"
+  powershell.exe -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:RELAY_TEST_KIT -DestinationPath $env:RELAY_TEST_EXTRACT -ErrorAction Stop'
+  test -s "$tmp/src/bin/relay-laptop.exe"
+  test -s "$tmp/src/.dockerignore"
+  test ! -e "$tmp/src/.relay-internal"
+  test "$(cat "$tmp/src/internal/version/VERSION")" = "$version"
+else
+  cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy relay.ps1 "$tmp/src/"
+fi
 cd "$tmp/src"
 config=.relay-internal/compose.env
 export RELAY_MANAGED_VERSION="$(cat internal/version/VERSION)"

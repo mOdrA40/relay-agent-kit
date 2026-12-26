@@ -65,6 +65,11 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 1 -subj /CN=fixture \
 ops setup
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$config")
 [[ $project =~ ^relayinternal[0-9a-f]{20}$ ]]
+test "$(cat "$state/installed-version")" = "$RELAY_MANAGED_VERSION"
+printf 'unexpected-version\n' > "$state/installed-version"
+reject enable
+grep -q 'Incompatible installed version' ../rejection
+printf '%s\n' "$RELAY_MANAGED_VERSION" > "$state/installed-version"
 test ! -e "$state/laptop-enabled"
 ops enable
 test -f "$state/laptop-enabled"

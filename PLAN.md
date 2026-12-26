@@ -115,5 +115,9 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Use this repository's real dev branch as the first local producer. Publish commit IDs only to a dedicated tenant. Verify signed HTTPS journal receipts, replay safety, restarts and restore. No other repository changes or automatic Docker launch.
 - Include journal receipts, publisher identity and cursor in encrypted recovery state. Export a fresh verified archive to explicitly selected independent USB storage without the recovery key. Verify the copy against a separately recorded digest. Distinguish a local rehearsal from physical export and disconnection. No live business integration or device-loss claim without separate evidence.
 
+## Local release candidate v0.2.0-rc.2
+- Build reproducible standard archives and a separate Windows laptop kit. Verify the extracted kit on an isolated Compose project, including encrypted backup, project identity rejection and readiness. Document first install, semi-automatic operation, upgrade, recovery and rollback.
+- Preserve the active RC1 installation, scheduled tasks and volumes. No automatic live upgrade, public distribution, Windows reboot or physical offline backup claim.
+
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, multi-worker endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

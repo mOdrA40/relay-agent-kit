@@ -1,5 +1,10 @@
 # Relay — Reliable Webhook Delivery Platform
 
+**Windows, pengiriman internal, dan backup terjadwal** — gunakan
+[panduan instalasi laptop RC2](docs/release/LAPTOP-INSTALL.md).
+Jika RC1 sudah aktif, periksa `.\relay.ps1 internal-status` dari checkout
+lama. Hindari instalasi kedua. Paket standar memakai profil berbeda.
+
 ## Instalasi lokal dari nol
 
 Di PowerShell dengan Git for Windows dan Docker Desktop, jalankan
@@ -54,7 +59,7 @@ Untuk [jurnal Git lokal dan ekspor USB](docs/runbooks/JOURNAL.md),
 gunakan profil internal pada instalasi dengan daftar rute kosong. Sinkronisasi
 mengikuti cabang lokal `dev` tanpa memasang hook atau menghubungi remote.
 
-## Mencoba v0.2.0-rc.1
+## Mencoba v0.2.0-rc.2
 
 Untuk memeriksa paket di laptop, jalankan `make release-smoke` dari
 checkout bersih dengan Go 1.27.5, Docker Linux, GNU Make, shell POSIX,
@@ -62,8 +67,9 @@ tar, unzip dan sha256sum. Di Windows gunakan `mingw32-make release-smoke`
 dengan utilitas Git Bash di PATH. Tes membuat PostgreSQL sementara
 dan menjalankan API dalam container tanpa akses jaringan eksternal.
 
-- `make release` membuat ZIP Linux dan Windows amd64 beserta SHA256SUMS
-  di `dist/v0.2.0-rc.1/`. Pembuatan paket saja tidak memerlukan Docker.
+- `make release` membuat ZIP standar Linux dan Windows amd64, kit laptop
+  Windows terpisah dan SHA256SUMS
+  di `dist/v0.2.0-rc.2/`. Pembuatan paket saja tidak memerlukan Docker.
 - `make release-check` membandingkan hasil build ulang. Paket yang sudah
   ada tidak ditimpa. Jika berbeda, gunakan checkout bersih untuk menyelidiki.
 - [Panduan instalasi](docs/release/INSTALL.md) mencakup verifikasi checksum

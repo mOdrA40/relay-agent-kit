@@ -8,6 +8,19 @@ import (
 	"testing"
 )
 
+func TestLaptopInput(t *testing.T) {
+	for _, path := range []string{"cmd/relay-worker/internal.go", "internal/cmd/journal/main.go", "db/migrations/00001_baseline.sql"} {
+		if !laptopInput(path) {
+			t.Errorf("missing %s", path)
+		}
+	}
+	for _, path := range []string{".relay-internal/compose.env", "internal/../private.go", "cmd/dev_test.go", "internal/secret.key", "bin/relay-laptop.exe", "internal/webhook/benchmark_integration.go", "db/queries/test.sql"} {
+		if laptopInput(path) {
+			t.Errorf("unexpected %s", path)
+		}
+	}
+}
+
 func TestCompare(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	write := func(dir, name, data string) {

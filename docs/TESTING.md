@@ -61,8 +61,12 @@ workflow. The independent-cluster restore remains part of M10 integration.
 ## M12 local release candidate
 
 Use `make release-smoke` on an amd64 host with Linux containers.
-It builds and rechecks both archives, tests their checksums and exact
-member names, and runs the extracted Linux binaries and example in an
+It builds and rechecks three archives, verifies checksums, checks the exact
+standard ZIP contents and builds the internal commands from the extracted
+laptop kit. On Windows also run `mingw32-make release-laptop-windows`
+to exercise PowerShell extraction, setup, backup and project guards in
+an isolated directory on 172.30.85.0/24 with no task registration.
+The standard smoke test runs extracted Linux binaries and example in an
 isolated PostgreSQL fixture. Require one event after two 202 responses,
 no deliveries without subscriptions and HTTP 401 after revocation.
 The fixture seeds a synthetic key digest because normal key creation

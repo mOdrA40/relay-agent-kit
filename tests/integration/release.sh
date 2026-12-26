@@ -25,6 +25,25 @@ for os in linux windows; do
   unzip -Z1 "$archive" > "$tmp/actual"
   diff -u "$tmp/expected" "$tmp/actual"
 done
+kit="$dist/relay-$version-laptop-windows-amd64.zip"
+unzip -tq "$kit"
+unzip -Z1 "$kit" > "$tmp/kit-files"
+if grep -E '(^/|\\|(^|/)(\.\.|\.git|\.relay[^/]*|\.env[^/]*)($|/)|\.(key|pem|tar|cms|crt|dump)$)' "$tmp/kit-files"; then
+  echo 'Unsafe laptop kit member' >&2
+  exit 1
+fi
+test "$(grep '^bin/' "$tmp/kit-files")" = bin/relay-laptop.exe
+unzip -q "$kit" -d "$tmp/kit"
+(
+  cd "$tmp/kit"
+  test "$(cat internal/version/VERSION)" = "$version"
+  test -s docs/release/LAPTOP-INSTALL.md
+  test -s .dockerignore
+  test -s bin/relay-laptop.exe
+  test -s deploy/recovery/backup.sh
+  for file in deploy/local/*.sh deploy/internal/*.sh deploy/recovery/backup.sh; do bash -n "$file"; done
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -tags=internaldelivery -trimpath -buildvcs=false -o ./built/ ./cmd/... ./internal/cmd/...
+)
 unzip -q "$dist/relay-$version-linux-amd64.zip" -d "$tmp"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -o "$tmp/demo" "$tmp/examples/publish/main.go"
 export MSYS_NO_PATHCONV=1

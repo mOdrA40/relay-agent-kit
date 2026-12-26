@@ -13,8 +13,9 @@ would give tenants a path to other services on the operator's network.
 
 Build the internal API, worker and one-shot reconciler only in the
 `internal-runtime` target with the `internaldelivery` tag. The worker and
-reconciler require local mode. Standard images and distribution ZIPs have
-no internal transport. Production policy, schema v4 and public API are unchanged.
+reconciler require local mode. Standard images and standard binary ZIPs have
+no internal transport. RC2 ships a separate local laptop source kit that
+builds the internal target in Docker. Production policy, schema v4 and public API are unchanged.
 
 Use a dedicated Compose project with its own PostgreSQL, roles, signing
 master key, tenants and private CA. Workers never share a queue with the

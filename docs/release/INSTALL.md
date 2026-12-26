@@ -1,4 +1,10 @@
-# Relay v0.2.0-rc.1
+# Relay v0.2.0-rc.2
+
+Panduan ini untuk **dua ZIP standar**. Untuk pengiriman antarservice di
+laptop Windows dan backup terjadwal, pilih paket
+`relay-v0.2.0-rc.2-laptop-windows-amd64.zip` dan buka
+`docs/release/LAPTOP-INSTALL.md` di dalamnya. Jangan menjalankan binary
+standar terhadap database profil internal.
 
 Kandidat rilis lokal untuk evaluasi di Windows atau Linux amd64.
 Gunakan paket sesuai OS. ZIP memuat tiga binary, kontrak API, contoh
@@ -15,7 +21,7 @@ Mulai dari direktori tempat ZIP dan SHA256SUMS disimpan.
 Windows PowerShell
 
 ```powershell
-$zip = 'relay-v0.2.0-rc.1-windows-amd64.zip'
+$zip = 'relay-v0.2.0-rc.2-windows-amd64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
 if ((Get-Content SHA256SUMS) -notcontains "$hash  $zip") { throw 'Checksum tidak cocok' }
 Expand-Archive -LiteralPath $zip -DestinationPath .\relay-rc
@@ -29,7 +35,7 @@ Linux dengan GNU coreutils dan unzip
 
 ```sh
 set -eu
-zip=relay-v0.2.0-rc.1-linux-amd64.zip
+zip=relay-v0.2.0-rc.2-linux-amd64.zip
 grep -F "  $zip" SHA256SUMS | sha256sum -c -
 mkdir relay-rc
 unzip -q "$zip" -d relay-rc
@@ -39,12 +45,12 @@ cd relay-rc
 ./bin/relay-worker --version
 ```
 
-Setiap perintah mencetak nama binary dan `v0.2.0-rc.1` tanpa mengakses
+Setiap perintah mencetak nama binary dan `v0.2.0-rc.2` tanpa mengakses
 database. Gunakan direktori baru untuk setiap ekstraksi.
 
 ## Instalasi otomatis dari kode sumber
 
-Untuk memulai dari nol, buka direktori utama checkout v0.2.0-rc.1 yang tepercaya.
+Untuk memulai dari nol, buka direktori utama checkout v0.2.0-rc.2 yang tepercaya.
 Perintah Make memerlukan file dari repositori dan tidak tersedia dalam
 ZIP. Ikuti prasyarat di `docs/runbooks/LOCAL.md` pada checkout tersebut.
 Di Windows gunakan `mingw32-make` dengan utilitas Git Bash di PATH.

@@ -61,7 +61,7 @@ func run(ctx context.Context, check bool) error {
 		return err
 	}
 	var sums strings.Builder
-	for _, target := range []string{"linux", "windows"} {
+	for _, target := range []string{"linux", "windows", "laptop-windows"} {
 		name := "relay-" + v + "-" + target + "-amd64.zip"
 		data, err := bundle(ctx, target, work)
 		if err != nil {
@@ -132,6 +132,9 @@ func digest(path string) ([]byte, error) {
 
 func bundle(ctx context.Context, target, work string) ([]byte, error) {
 	bin := filepath.Join(work, target)
+	if target == "laptop-windows" {
+		return laptopBundle(ctx, bin)
+	}
 	env := append(os.Environ(), "CGO_ENABLED=0", "GOOS="+target, "GOARCH=amd64", "GOAMD64=v1", "GOWORK=off", "GOFLAGS=", "GOEXPERIMENT=", "GOTOOLCHAIN=local")
 	build := exec.CommandContext(ctx, "go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-o", bin+string(os.PathSeparator), "./cmd/...")
 	build.Env, build.Stderr = env, os.Stderr
