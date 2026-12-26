@@ -42,6 +42,14 @@ mencakup database dan state privat Relay. Backup penuh menghentikan API
 serta worker. Riwayat aplikasi penerima membutuhkan backup tersendiri.
 Aktivasi produksi tetap memerlukan [bukti di lokasi target](docs/release/readiness.md).
 
+Untuk [otomatisasi di satu laptop Windows](docs/runbooks/LAPTOP.md),
+gunakan `.\relay.ps1 internal-enable` setelah setup internal, lalu
+`.\deploy\laptop\tasks.ps1 install`. Periksa `.\relay.ps1 internal-status`.
+Bangun peluncur Windows sesuai panduan sebelum memasang tugas. Watchdog
+memeriksa setiap lima menit dan menunggu Docker dibuka manual. Backup terenkripsi
+pukul 03.00 menjeda API dan worker sementara. `internal-stop` tetap
+dihormati. Simpan arsip serta kunci pemulihan di media terpisah.
+
 ## Mencoba v0.2.0-rc.1
 
 Untuk memeriksa paket di laptop, jalankan `make release-smoke` dari

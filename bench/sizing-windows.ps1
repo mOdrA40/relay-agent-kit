@@ -48,9 +48,10 @@ try {
         '--env', "RELAY_BENCH_SUSTAINED_DB=$([int] $SustainedDB.IsPresent)",
         '--env', 'RELAY_BENCH_DIAGNOSTICS=1', '--env', 'RELAY_BENCH_CONTAINER_PORT=39080',
         '--env', "RELAY_BENCH_DOCKER_NETWORK=$name",
+        '--env', "RELAY_TEST_RUN_ID=$name",
         '--volume', '/var/run/docker.sock:/var/run/docker.sock', '--volume', "${root}:/src",
-        '--volume', "${exchange}:/exchange", '--volume', 'relay-m2-gocache:/root/.cache',
-        '--volume', 'relay-m2-modcache:/go/pkg/mod', '--workdir', '/src',
+        '--volume', "${exchange}:/exchange", '--volume', '/root/.cache',
+        '--volume', '/go/pkg/mod', '--workdir', '/src',
         $ToolsImage, 'sh', '-ec',
         'mkdir /tmp/benchbin; cp bench/k6-windows-bridge.sh /tmp/benchbin/k6; chmod 700 /tmp/benchbin/k6; PATH=/tmp/benchbin:$PATH make bench'
     )
@@ -99,7 +100,13 @@ try {
 } finally {
     if ($createdContainer) {
         docker logs $name
-        $null = docker rm --force $name
+        $null = docker rm --force --volumes $name
+        $fixtures = @(docker ps -aq --no-trunc --filter "label=relay.test.run=$name")
+        if ($LASTEXITCODE -eq 0) {
+            foreach ($id in $fixtures) {
+                if ($id -cmatch '^[a-f0-9]{64}$') { docker rm --force --volumes $id | Out-Null }
+            }
+        }
     }
     if ($createdNetwork) { $null = docker network rm $name }
     if (Test-Path -LiteralPath $keyFile) { Remove-Item -LiteralPath $keyFile -Force }

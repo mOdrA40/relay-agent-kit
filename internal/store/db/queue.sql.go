@@ -21,8 +21,16 @@ WITH due AS MATERIALIZED (
           AND candidate.next_attempt_at <= statement_timestamp()
           AND candidate.expires_at > statement_timestamp()
           AND candidate.attempt_count < candidate.max_attempts
+          AND ($1::integer = 0 OR
+               (candidate.tenant_id, candidate.endpoint_id) NOT IN (
+                   SELECT busy.tenant_id, busy.endpoint_id
+                   FROM deliveries busy
+                   WHERE busy.state = 'in_flight'
+                   GROUP BY busy.tenant_id, busy.endpoint_id
+                   HAVING count(*) >= $1::integer
+               ))
         ORDER BY candidate.next_attempt_at, candidate.id
-        LIMIT $1::integer
+        LIMIT $2::integer
         FOR UPDATE OF candidate SKIP LOCKED
     ) d
     JOIN endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
@@ -38,7 +46,7 @@ WITH due AS MATERIALIZED (
     UPDATE deliveries d
     SET state = 'in_flight', attempt_count = d.attempt_count + 1,
         lease_token = gen_random_uuid(),
-        lease_expires_at = clock_timestamp() + $2::bigint * interval '1 millisecond',
+        lease_expires_at = clock_timestamp() + $3::bigint * interval '1 millisecond',
         next_attempt_at = NULL, updated_at = clock_timestamp()
     FROM due
     WHERE due.enabled AND d.tenant_id = due.tenant_id AND d.id = due.id
@@ -59,8 +67,9 @@ ORDER BY r.next_attempt_at, r.id
 `
 
 type ClaimDueDeliveriesParams struct {
-	BatchSize int32
-	LeaseMs   int64
+	EndpointCap int32
+	BatchSize   int32
+	LeaseMs     int64
 }
 
 type ClaimDueDeliveriesRow struct {
@@ -74,7 +83,7 @@ type ClaimDueDeliveriesRow struct {
 }
 
 func (q *Queries) ClaimDueDeliveries(ctx context.Context, arg ClaimDueDeliveriesParams) ([]ClaimDueDeliveriesRow, error) {
-	rows, err := q.db.Query(ctx, claimDueDeliveries, arg.BatchSize, arg.LeaseMs)
+	rows, err := q.db.Query(ctx, claimDueDeliveries, arg.EndpointCap, arg.BatchSize, arg.LeaseMs)
 	if err != nil {
 		return nil, err
 	}

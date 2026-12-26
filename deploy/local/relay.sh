@@ -25,7 +25,7 @@ if [[ $action == internal-* ]]; then
 fi
 case "$action" in
   setup|start|stop|restart|doctor|tenant|key|revoke|backup) ;;
-  apply|cert|list|backup-full|restore) [[ $state == .relay-internal ]] || fail 'Internal command only' ;;
+  apply|cert|list|backup-full|restore|enable|disable|reconcile|scheduled-backup|status) [[ $state == .relay-internal ]] || fail 'Internal command only' ;;
   *) fail 'Expected setup, start, stop, restart, doctor, tenant, key, revoke or backup' ;;
 esac
 [[ $# == 1 ]] || fail 'Unexpected arguments'
@@ -99,6 +99,7 @@ case $(uname -s) in
 esac
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$config")
 [[ $project =~ ^${prefix}[0-9a-f]{20}$ ]] || fail 'Invalid managed project identity'
+[[ -z ${RELAY_EXPECTED_PROJECT:-} || $RELAY_EXPECTED_PROJECT == "$project" ]] || fail 'Scheduled project mismatch'
 volume=${project}_pgdata
 fingerprint=$(sha256sum < "$config")
 fingerprint=${fingerprint%% *}
@@ -140,10 +141,14 @@ doctor() {
 }
 if [[ $state == .relay-internal ]]; then
   if [[ $action != restore && -e $state/restoring ]]; then fail 'Incomplete restore. Keep this installation offline.'; fi
+  source deploy/internal/laptop.sh
   case "$action" in
-    backup-full) source deploy/internal/recovery.sh; full_backup; exit 0 ;;
+    enable|disable|status|scheduled-backup|reconcile) laptop_action; exit 0 ;;
+    stop) pause_laptop; dc stop; exit 0 ;;
+    backup-full) source deploy/internal/recovery.sh; pause_laptop; full_backup; exit 0 ;;
     restore) finish_restore; exit 0 ;;
-    setup|start|restart|apply|list|cert) internal_action; exit 0 ;;
+    setup|start|restart|apply) internal_action; rm -f "$state/paused"; exit 0 ;;
+    list|cert) internal_action; exit 0 ;;
   esac
 fi
 case "$action" in

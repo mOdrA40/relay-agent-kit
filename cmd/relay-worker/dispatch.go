@@ -103,7 +103,7 @@ func dispatch(parent context.Context, logger *slog.Logger) error {
 		return err
 	}
 	metrics := telemetry.NewWithQueue(queue.QueueStats)
-	process, err := worker.NewWithMetrics(queue, factory(queue, vault, cfg), cfg, logger, metrics)
+	process, err := worker.NewWithMetrics(dispatchQueue(queue, cfg), factory(queue, vault, cfg), cfg, logger, metrics)
 	if err != nil {
 		return err
 	}

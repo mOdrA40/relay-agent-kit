@@ -6,17 +6,23 @@ api=$1
 pg_image=$2
 mode=$3
 case "$mode" in staging|recovery) ;; *) exit 2 ;; esac
-stage_image=$(docker build -q --target staging-tests .)
-stage=$(docker create --network none "$stage_image")
-trap 'docker container rm "$stage" >/dev/null' EXIT
-tls=$(docker run --rm -d --network none --user postgres --tmpfs /tmp:rw,exec,mode=1777 --entrypoint sleep "$pg_image" 300)
+suffix=$(openssl rand -hex 16)
+stage_image="relaytest${suffix:?}-staging:local"
+stage=''
+tls=''
 monitor=''
 cleanup_staging() {
   if test -n "$monitor"; then docker stop -t 3 "$monitor" >/dev/null 2>&1 || true; fi
-  docker stop -t 1 "$tls" >/dev/null 2>&1 || true
-  docker container rm "$stage" >/dev/null
+  if test -n "$tls"; then docker stop -t 1 "$tls" >/dev/null 2>&1 || true; fi
+  if test -n "$stage"; then docker container rm "$stage" >/dev/null; fi
+  if docker image inspect "$stage_image" >/dev/null 2>&1; then
+    docker image rm --no-prune "$stage_image" >/dev/null
+  fi
 }
 trap cleanup_staging EXIT
+docker build -q --target staging-tests -t "$stage_image" . >/dev/null
+stage=$(docker create --network none "$stage_image")
+tls=$(docker run --rm -d --network none --user postgres --tmpfs /tmp:rw,exec,mode=1777 --entrypoint sleep "$pg_image" 300)
 docker cp "$stage:/staging.test" - | docker exec -i "$tls" tar -xf - -C /tmp
 for binary in relay-api relay-worker relay-admin; do
   docker cp "$api:/bin/$binary" - | docker exec -i "$tls" tar -xf - -C /tmp

@@ -10,6 +10,8 @@ import (
 	"relay.local/relay/internal/worker"
 )
 
+func dispatchQueue(q *store.Store, _ worker.Config) *store.Store { return q }
+
 func deliveryFactory() (func(*store.Store, *webhook.Vault, worker.Config) worker.Transport, error) {
 	denied, err := deniedPrefixes(os.Getenv("RELAY_EGRESS_DENY_CIDRS"))
 	if err != nil {

@@ -5,10 +5,21 @@ umask 077
 export MSYS_NO_PATHCONV=1 RELAY_SETUP_PORT=0 RELAY_SETUP_OCTET=81
 unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES API_PASSWORD ADMIN_PASSWORD POSTGRES_PASSWORD MIGRATION_PASSWORD
 unset RELAY_LOCAL_PORT RELAY_MASTER_KEY_B64 RELAY_MASTER_KEY_ID RELAY_SERVICE_SUBNET INTERNAL_WORKER_PASSWORD
+unset COMPOSE_FILE COMPOSE_ENV_FILES
+case ${1:-} in
+  capacity) export RELAY_SETUP_OCTET=85 ;;
+  '') ;;
+  *) exit 2 ;;
+esac
 tmp=$(mktemp -d)
+trap 'rm -rf -- "${tmp:?}"' EXIT
 mkdir "$tmp/src"
 cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy examples "$tmp/src/"
 cp -R tests/integration/receiverprobe "$tmp/src/"
+if [[ ${1:-} == capacity ]]; then
+  cp bench/laptop.sh "$tmp/src/"
+  cp -R tools/laptopload "$tmp/src/"
+fi
 cd "$tmp/src"
 state=.relay-internal
 config=$state/compose.env
@@ -36,6 +47,10 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'echo "internal test failed at line $LINENO" >&2' ERR
+if [[ ${1:-} == capacity ]]; then
+  go build -o load.exe ./laptopload
+  test -x ./load.exe
+fi
 ops() { bash deploy/local/relay.sh "internal-$1"; }
 sql() { dc exec -T postgres psql -XAtqw -U postgres -d relay -v ON_ERROR_STOP=1 -c "$1" | tr -d '\r'; }
 receiver_sql() {
@@ -75,9 +90,11 @@ images() { docker inspect --format '{{.Image}}' "$(dc ps -q api | tr -d '\r')" "
 ops setup
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$config")
 [[ $project =~ ^relayinternal[0-9a-f]{20}$ ]]
-go build -o payment.exe ./examples/internal/payment
+if [[ ${1:-} != capacity ]]; then
+  go build -o payment.exe ./examples/internal/payment
+  CGO_ENABLED=0 GOOS=linux go build -o probe ./receiverprobe
+fi
 base=$(pwd -W 2>/dev/null || pwd)
-CGO_ENABLED=0 GOOS=linux go build -o probe ./receiverprobe
 docker build -q -f examples/internal/receiver/Dockerfile -t "$project-receiver" .
 tenant=$(printf 'Payment\n' | ops tenant | tr -d '\r')
 other=$(printf 'Other\n' | ops tenant | tr -d '\r')
@@ -85,8 +102,12 @@ other=$(printf 'Other\n' | ops tenant | tr -d '\r')
 export RELAY_EXAMPLE_TOKEN_FILE=$state/token
 auth "$tenant"
 printf 'orders\n' | ops cert
-orders='{"tenant_id":"'"$tenant"'","url":"https://orders.relay.internal/hooks","ip":"172.30.81.10","event_types":["payment.success","payment.failed","payment.slow","payment.batch"]}'
-billing='{"tenant_id":"'"$tenant"'","url":"https://billing.relay.internal/hooks","ip":"172.30.81.11","event_types":["payment.batch"]}'
+orders='{"tenant_id":"'"$tenant"'","url":"https://orders.relay.internal/hooks","ip":"172.30.'"$RELAY_SETUP_OCTET"'.10","event_types":["payment.success","payment.failed","payment.slow","payment.batch"]}'
+billing='{"tenant_id":"'"$tenant"'","url":"https://billing.relay.internal/hooks","ip":"172.30.'"$RELAY_SETUP_OCTET"'.11","event_types":["payment.batch"]}'
+if [[ ${1:-} == capacity ]]; then
+  source ./laptop.sh
+  exit 0
+fi
 printf '[%s]\n' "$orders" > "$state/services.json"
 apply
 before=$(images)

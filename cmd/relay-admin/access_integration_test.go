@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -88,6 +89,9 @@ func testBenchDB(t *testing.T, ctx context.Context, diagnostics bool, dockerNetw
 		}),
 	}
 	const dbAlias = "relay-benchmark-db"
+	if run := os.Getenv("RELAY_TEST_RUN_ID"); run != "" {
+		options = append(options, tc.WithLabels(map[string]string{"relay.test.run": run}))
+	}
 	if dockerNetwork == "" {
 		options = append(options, postgres.BasicWaitStrategies())
 	} else {

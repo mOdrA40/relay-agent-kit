@@ -99,5 +99,17 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Back up the quiesced Relay database and private operator state as one encrypted recovery point. Require an independent trusted digest, a separate recovery key and a clean target. Never overwrite a managed installation or automatically resume dispatch.
 - Rehearse a new volume, credential and certificate continuity, restored signed delivery and rejection of corrupt or misdirected restores. Receiver data has a separate lifecycle. Keep the M11 site gates closed.
 
+## M17 — Single-laptop operational hardening
+- Harden the managed internal stack only. Bound CPU, memory, processes and logs. Reconcile failed containers only while Docker is active, without starting Docker Desktop or reviving an intentional stop, incomplete apply, restore or manual backup. No public deployment or production policy changes.
+- Schedule encrypted M16 backups and provide local diagnostics. Verify isolated failures, volume durability, backup recovery, negative guards and Windows scheduling. Record actual host activation and reboot evidence separately from simulations. M18 capacity and M19 audit remain separate.
+
+## M18 — Local internal capacity
+- Measure the unchanged M17 limits on an isolated project with synthetic signed HTTPS deliveries, two persistent receivers and default admission controls. Compare paced fan-out with mixed normal and slow traffic. Record ingestion and delivery latency, resource samples, queue growth, drain and retry counts.
+- Require reconciliation of admitted events, successful deliveries and per-receiver effects, no dropped requests, no container restarts or OOM and a bounded drain. Document a conservative local operating point and contention risk. No production SLA or external capacity claim. M19 audit remains separate.
+
+## M19 — Single-laptop audit and slow receiver isolation
+- Limit endpoint concurrency in the single internal dispatcher per ADR 0006. Preserve tenant fences, retry policy, signature validation, quotas and public dispatch semantics. Repeat M18 and overload one receiver. Require normal p95 below 2 seconds on both receivers during the M18 mixed load, and on the unaffected receiver under overload. Verify saturated work stays pending without burning attempts.
+- Review local authorization, recovery key pairing, backup age, task scheduling and crash recovery. Exercise real database and isolated recovery gates. Verify local activation and record explicit operating limits and a release decision. No remote deployment, Windows reboot or public traffic.
+
 ## After MVP (new ADR required)
-Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.
+Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, multi-worker endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

@@ -32,7 +32,7 @@ test-race:
 	go test -race -count=1 ./...
 
 test-integration:
-	TESTCONTAINERS_RYUK_DISABLED=true go test -tags=integration -count=1 -timeout=3m ./...
+	sh tests/integration/with-cleanup.sh go test -tags=integration -count=1 -timeout=3m ./...
 	sh tests/integration/m0.sh "$(MAKE)"
 
 test-fuzz:
@@ -82,6 +82,13 @@ test-local:
 
 INTERNAL_ACTIONS := internal-setup internal-start internal-stop internal-restart internal-doctor internal-tenant internal-key internal-revoke internal-backup internal-apply internal-list internal-cert
 INTERNAL_ACTIONS += internal-backup-full internal-restore
+INTERNAL_ACTIONS += internal-enable internal-disable internal-status internal-reconcile internal-scheduled-backup
+.PHONY: test-laptop bench-laptop
+bench-laptop:
+	bash tests/integration/internal.sh capacity
+
+test-laptop:
+	bash tests/integration/laptop.sh
 .PHONY: $(INTERNAL_ACTIONS) test-internal test-internal-recovery
 $(INTERNAL_ACTIONS):
 	@bash deploy/local/relay.sh $@

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -12,6 +13,20 @@ import (
 	"relay.local/relay/internal/webhook"
 	"relay.local/relay/internal/worker"
 )
+
+type laptopQueue struct {
+	*store.Store
+	cap int32
+}
+
+func dispatchQueue(q *store.Store, cfg worker.Config) laptopQueue {
+	// Keep one eighth of the slots available to other endpoints.
+	return laptopQueue{q, int32(max(1, cfg.Concurrency-max(1, cfg.Concurrency/8)))}
+}
+
+func (q laptopQueue) Claim(ctx context.Context, _ int32, lease time.Duration) ([]store.Claim, error) {
+	return q.ClaimSingleWorker(ctx, lease, q.cap)
+}
 
 type tenantSender struct {
 	registry *registry.Registry

@@ -8,6 +8,14 @@ WITH due AS MATERIALIZED (
           AND candidate.next_attempt_at <= statement_timestamp()
           AND candidate.expires_at > statement_timestamp()
           AND candidate.attempt_count < candidate.max_attempts
+          AND (sqlc.arg(endpoint_cap)::integer = 0 OR
+               (candidate.tenant_id, candidate.endpoint_id) NOT IN (
+                   SELECT busy.tenant_id, busy.endpoint_id
+                   FROM deliveries busy
+                   WHERE busy.state = 'in_flight'
+                   GROUP BY busy.tenant_id, busy.endpoint_id
+                   HAVING count(*) >= sqlc.arg(endpoint_cap)::integer
+               ))
         ORDER BY candidate.next_attempt_at, candidate.id
         LIMIT sqlc.arg(batch_size)::integer
         FOR UPDATE OF candidate SKIP LOCKED

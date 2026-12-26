@@ -8,6 +8,11 @@ import (
 func TestQueueInputBounds(t *testing.T) {
 	// Invalid arguments must return before opening a database transaction.
 	s := &Store{}
+	for _, cap := range []int32{-1, 0, 129} {
+		if claims, err := s.ClaimSingleWorker(t.Context(), time.Second, cap); err == nil || claims != nil {
+			t.Fatal("invalid endpoint capacity accepted")
+		}
+	}
 	for _, limit := range []int32{0, maxQueueBatch + 1} {
 		if claims, err := s.Claim(t.Context(), limit, time.Second); err == nil || claims != nil {
 			t.Fatal("invalid claim batch accepted")

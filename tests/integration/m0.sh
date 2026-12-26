@@ -33,6 +33,11 @@ cleanup_test() {
   docker container rm -f "$fixture" >/dev/null 2>&1 || true
   dc unpause postgres >/dev/null 2>&1 || true
   dc down --timeout 10
+  for ref in "$fixture_image" "${project}-app:m6"; do
+    if docker image inspect "$ref" >/dev/null 2>&1; then
+      docker image rm --no-prune "$ref" >/dev/null
+    fi
+  done
 }
 trap cleanup_test EXIT
 dc build migrate

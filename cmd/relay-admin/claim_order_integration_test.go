@@ -2,7 +2,42 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"relay.local/relay/internal/store"
+)
+
+func TestSingleWorkerSkipsSaturatedEndpointAndResumes(t *testing.T) {
+	f := newEventFixture(t)
+	f.endpoint(t, f.ka, "order.created")
+	f.endpoint(t, f.kb, "order.created")
+	claim := func(want string) store.Claim {
+		t.Helper()
+		items, err := f.worker.ClaimSingleWorker(f.ctx, workerTestLease, 1)
+		requireOK(t, err)
+		if len(items) != 1 || items[0].EventID.String() != want {
+			t.Fatal("unexpected reservation")
+		}
+		assertReserved(t, f, items[0])
+		return items[0]
+	}
+	first := claim(publishWorkerEvent(t, f, f.ka, "busy"))
+	waiting := publishWorkerEvent(t, f, f.ka, "waiting")
+	items, err := f.worker.ClaimSingleWorker(f.ctx, workerTestLease, 1)
+	requireOK(t, err)
+	if len(items) != 0 {
+		t.Fatal("claimed beyond endpoint limit")
+	}
+	claim(publishWorkerEvent(t, f, f.kb, "other"))
+	assertDeliveryStatus(t, f, f.a, waiting, "pending", 0)
+	applied, err := f.worker.Finalize(f.ctx, first, store.Result{Outcome: "success", HTTPStatus: 204})
+	requireOK(t, err)
+	if !applied {
+		t.Fatal("failed to release slot")
+	}
+	claim(waiting)
+}
 
 func TestWorkerClaimOrderedBatchSkipsLockedHead(t *testing.T) {
 	f := newEventFixture(t)

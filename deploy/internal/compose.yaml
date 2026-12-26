@@ -1,6 +1,20 @@
 # Dedicated local-only project, never an overlay for compose.production.yaml.
+x-app-limits: &app-limits
+  cpus: 0.50
+  mem_limit: 256m
+  pids_limit: 128
+  logging: &bounded-logs
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
 services:
+  api: *app-limits
   postgres:
+    cpus: 1.0
+    mem_limit: 768m
+    pids_limit: 256
+    logging: *bounded-logs
     environment:
       INTERNAL_WORKER_PASSWORD: ${INTERNAL_WORKER_PASSWORD:?missing worker credential}
     volumes:
@@ -9,8 +23,11 @@ services:
     build:
       target: internal-runtime
   worker:
+    <<: *app-limits
     command: ["/bin/relay-worker", "dispatch"]
     environment:
+      RELAY_WORKER_CONCURRENCY: "32"
+      RELAY_POLL_INTERVAL: 500ms
       RELAY_ENV: local
       DATABASE_URL: postgres://relay_worker:${INTERNAL_WORKER_PASSWORD}@postgres:5432/relay?sslmode=disable
       RELAY_MASTER_KEY_B64: ${RELAY_MASTER_KEY_B64}

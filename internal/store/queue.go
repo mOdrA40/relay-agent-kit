@@ -30,6 +30,20 @@ const maxQueueBatch = 100
 // Claim returns reserved attempts only after their transaction commits.
 // Disabled destinations encountered in the due batch are cancelled in place.
 func (s *Store) Claim(ctx context.Context, limit int32, lease time.Duration) ([]Claim, error) {
+	return s.claimDue(ctx, limit, lease, 0)
+}
+
+// ClaimSingleWorker is for one serial claim loop only. One reservation per
+// statement means its next snapshot sees the previous reservation. Existing
+// leases (including those awaiting reaping after a crash) consume capacity.
+func (s *Store) ClaimSingleWorker(ctx context.Context, lease time.Duration, endpointCap int32) ([]Claim, error) {
+	if endpointCap < 1 || endpointCap > 128 {
+		return nil, errors.New("invalid endpoint capacity")
+	}
+	return s.claimDue(ctx, 1, lease, endpointCap)
+}
+
+func (s *Store) claimDue(ctx context.Context, limit int32, lease time.Duration, endpointCap int32) ([]Claim, error) {
 	if limit < 1 || limit > maxQueueBatch || lease < time.Millisecond || lease > 24*time.Hour {
 		return nil, errors.New("invalid claim batch or lease")
 	}
@@ -38,7 +52,7 @@ func (s *Store) Claim(ctx context.Context, limit int32, lease time.Duration) ([]
 	// sqlc drains the result and checks the protocol error before returning,
 	// including an error from the single statement's implicit commit.
 	rows, err := s.queries.ClaimDueDeliveries(ctx, db.ClaimDueDeliveriesParams{
-		BatchSize: limit, LeaseMs: lease.Milliseconds(),
+		BatchSize: limit, LeaseMs: lease.Milliseconds(), EndpointCap: endpointCap,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim due deliveries: %w", err)

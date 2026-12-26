@@ -1,5 +1,35 @@
 # Verification strategy
 
+## Docker test cleanup
+
+Run `make test-integration` or `make bench` from the repository root.
+The Go fixtures use Testcontainers cleanup first. A shell exit trap also
+removes containers bearing only the current run's random `relay.test.run`
+label and their anonymous volumes. The Windows sizing driver owns this
+step when the tools image has no Docker CLI. Its Go caches now use anonymous
+volumes, so a new sizing run may need to download and compile modules again.
+Direct `go test` runs do not install the outer trap.
+
+Compose, staging and recovery tests remove their own temporary image tags.
+Run `sh tests/integration/cleanup.sh` to verify both successful and failing
+commands while preserving a separate run's container. A hard kill of the
+outer shell or a Docker outage can still leave resources behind. Check
+ownership before removing leftovers. Shared BuildKit caches are deliberately
+outside these traps. No scheduled global prune runs on the laptop.
+
+## M17 laptop
+
+Run `make test-laptop` with a free 172.30.84.0/24 subnet. It uses a
+disposable project, checks runtime resource limits, kills only fixture
+containers and tests restart guards, tenant persistence, authenticated
+archives, stale receipts and explicit operator stop. On Windows additionally
+run `powershell.exe -NoProfile -File tests/laptop-tasks.ps1` for task XML
+and ownership checks with an in-memory scheduler, then
+`bash tests/integration/laptop-windows.sh` for the PowerShell entry point
+with private temporary storage on subnet .85. Neither test restarts Windows
+or Docker Desktop. Check actual registration and logon separately using
+the [laptop runbook](runbooks/LAPTOP.md).
+
 ## M15 and M16 internal delivery and recovery
 
 Run `make test-internal` with Docker Linux, Compose, Git Bash or Bash,
@@ -175,6 +205,43 @@ Unit tests are table-driven; inject clock/randomness and fake HTTP transport. Re
 | T22 | logs, metrics, traces | no payload/token/URL/secret leakage, bounded label cardinality |
 
 Run `go test ./...`, `go test -race ./...`, `go test -tags=integration -count=1 ./...` (choose consistent build tags in M0; also run integration race for queue tests), `go vet ./...`, `govulncheck ./...`, fuzz parser/signing/policy inputs for bounded time, `sqlc generate` drift, pinned lint. CI must fail if required integration suite is skipped. Report command, environment, exit and relevant counts. Tests that need Docker fail/mark gate blocked rather than silently skip in CI.
+
+## Internal laptop capacity (M18)
+
+Run `make bench-laptop` from the repository root with Docker already active,
+Go, Bash, OpenSSL and the prerequisites of `make test-internal`. On Windows
+use Git Bash and `mingw32-make bench-laptop`. Reserve 172.30.85.0/24.
+The driver creates a disposable managed project, a random loopback port,
+a tenant with synthetic credentials and two isolated HTTPS receivers with
+their own PostgreSQL volumes. It does not install tasks or use live routes.
+Do not run concurrently with other heavy tests. Check fixture cleanup if
+the outer process is interrupted.
+
+The fixed-rate driver sends 1,024-byte HTTP bodies. Each stream allows 32
+outstanding calls and fails on missed slots, bad receipts, repeated IDs,
+unexpected fan-out or HTTP errors. Warm up with 50 events at 5/s. Measure
+600 at 10/s to both receivers, then simultaneously send 60 at 2/s to both
+and 240 at 8/s to orders only. Orders waits three seconds after the first
+commit for each slow event. Each phase must drain within the 90-second
+polling budget. Compare sorted event IDs per endpoint with
+both inbox and effect tables. Check all seven containers for restarts and
+OOM. See [local results](release/laptop-capacity.md) for interpretation.
+
+### M19 regression gate
+
+The same command now also gates normal mixed-load p95 below two seconds
+per receiver and adds a 12-second burst of 14 slow events/s to orders and
+2 normal events/s to both. Check the UTC admission window first. Require
+an observed sample of 28 orders leases with more due orders pending,
+no sampled endpoint above 28 leases and billing p95 below two seconds
+during saturation. Reconcile again at 1,142 events and 1,876 deliveries.
+The saturation bound applies to one worker, not an arbitrary replica set.
+The latency threshold is a local regression check, not a public SLA.
+
+Run `make test-integration`, `make test-laptop`, `make test-internal-recovery`
+and `powershell.exe -NoProfile -File tests/laptop-tasks.ps1` separately.
+Include `go test -race -tags=internaldelivery ./cmd/relay-worker ./internal/registry ./internal/cmd/apply`
+because the default binaries do not include the private sender.
 
 ## Benchmark (M7)
 

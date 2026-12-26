@@ -3,7 +3,7 @@
 snapshot=(compose.env ca.crt ca.key services.json current keys tls)
 
 check_snapshot() {
-  local bad
+  local bad cert_public key_public
   [[ ! -e $state/applying && -f $state/current/routes && -d $state/keys && -d $state/tls ]] ||
     fail 'Incomplete internal installation'
   bad=$(cd "$state" && find "${snapshot[@]}" ! -type d ! -type f -print -quit)
@@ -12,10 +12,9 @@ check_snapshot() {
     cmp -s "$state/$item" "$state/current/$item" || fail 'Apply pending changes before backup'
   done
   openssl x509 -in "$state/ca.crt" -noout -checkend 0 >/dev/null
-  openssl x509 -in "$state/ca.crt" -pubkey -noout > "$state/lock/public"
-  openssl pkey -in "$state/ca.key" -pubout </dev/null 2>/dev/null |
-    cmp -s - "$state/lock/public" || fail 'CA key mismatch'
-  rm "$state/lock/public"
+  cert_public=$(openssl x509 -in "$state/ca.crt" -pubkey -noout) || fail 'Invalid CA'
+  key_public=$(openssl pkey -in "$state/ca.key" -pubout </dev/null 2>/dev/null) || fail 'Invalid CA key'
+  [[ -n $cert_public && $cert_public == "$key_public" ]] || fail 'CA key mismatch'
 }
 
 full_backup() (
