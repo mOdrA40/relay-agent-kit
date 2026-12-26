@@ -1,5 +1,22 @@
 # Verification strategy
 
+## M15 and M16 internal delivery and recovery
+
+Run `make test-internal` with Docker Linux, Compose, Git Bash or Bash,
+GNU utilities, OpenSSL 3 and Go. The disposable .81 network exercises
+two PostgreSQL-backed consumers. Check the inbox and effect rows after
+an interrupted response, receiver restart, concurrent redelivery, a
+constraint failure after inbox insertion, tampering and a database outage.
+The receiver probe uses synthetic keys inside the isolated network only.
+
+Run `make test-internal-recovery` on a free .82 subnet. The fixture keeps
+the source volume, rejects unsafe backups and restore inputs, and checks
+the target cluster identifier, private files, queue, credentials and
+signed delivery after explicit start. No existing checkout state is used.
+The receiver starts empty because the test event has never been delivered.
+See the [internal recovery procedure](runbooks/INTERNAL-RECOVERY.md)
+before recovering an installation with prior delivery history.
+
 ## M13 managed installation
 
 Use `make test-local` from the source checkout. It copies build inputs

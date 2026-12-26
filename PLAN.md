@@ -91,5 +91,13 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Bind operator-managed subscriptions to tenant, canonical HTTPS URL, fixed service IP and a private CA. Apply configuration without rebuilding Relay. No arbitrary network destinations, public fallback, TLS bypass or tenant-controlled endpoint writes.
 - Verify two Docker services, no rebuild on addition, tenant isolation, signing, denial, retry, dead/replay, crash recovery, targeted measurements, existing correctness and release gates. No VPS, public deployment or full benchmark matrix.
 
+## M15 — Persistent example receiver
+- Keep the isolated M14 profile and production sender unchanged. Give each example receiver its own PostgreSQL database. Commit a unique inbox entry and the simulated business change together before success.
+- Verify duplicate, concurrent, restart, rollback, outage and signature failure paths with disposable data. Retain the M14 delivery and isolation checks. Do not promise exactly-once delivery.
+
+## M16 — Full internal Relay recovery
+- Back up the quiesced Relay database and private operator state as one encrypted recovery point. Require an independent trusted digest, a separate recovery key and a clean target. Never overwrite a managed installation or automatically resume dispatch.
+- Rehearse a new volume, credential and certificate continuity, restored signed delivery and rejection of corrupt or misdirected restores. Receiver data has a separate lifecycle. Keep the M11 site gates closed.
+
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

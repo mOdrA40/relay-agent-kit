@@ -178,6 +178,36 @@ func (q *Queries) LockSigningVersion(ctx context.Context, arg LockSigningVersion
 	return signing_key_version, err
 }
 
+const recoverySigningMaterial = `-- name: RecoverySigningMaterial :one
+SELECT signing_key_version, nonce, encrypted_secret FROM endpoints
+WHERE tenant_id = $1 AND id = $2 AND url = $3 AND master_key_id = $4 AND enabled
+`
+
+type RecoverySigningMaterialParams struct {
+	TenantID    pgtype.UUID
+	ID          pgtype.UUID
+	Url         string
+	MasterKeyID string
+}
+
+type RecoverySigningMaterialRow struct {
+	SigningKeyVersion int32
+	Nonce             []byte
+	EncryptedSecret   []byte
+}
+
+func (q *Queries) RecoverySigningMaterial(ctx context.Context, arg RecoverySigningMaterialParams) (RecoverySigningMaterialRow, error) {
+	row := q.db.QueryRow(ctx, recoverySigningMaterial,
+		arg.TenantID,
+		arg.ID,
+		arg.Url,
+		arg.MasterKeyID,
+	)
+	var i RecoverySigningMaterialRow
+	err := row.Scan(&i.SigningKeyVersion, &i.Nonce, &i.EncryptedSecret)
+	return i, err
+}
+
 const rotateSecret = `-- name: RotateSecret :exec
 UPDATE endpoints SET signing_key_version = $3, master_key_id = $4, encrypted_secret = $5, nonce = $6
 WHERE tenant_id = $1 AND id = $2

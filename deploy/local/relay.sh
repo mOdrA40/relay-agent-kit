@@ -25,7 +25,7 @@ if [[ $action == internal-* ]]; then
 fi
 case "$action" in
   setup|start|stop|restart|doctor|tenant|key|revoke|backup) ;;
-  apply|cert|list) [[ $state == .relay-internal ]] || fail 'Internal command only' ;;
+  apply|cert|list|backup-full|restore) [[ $state == .relay-internal ]] || fail 'Internal command only' ;;
   *) fail 'Expected setup, start, stop, restart, doctor, tenant, key, revoke or backup' ;;
 esac
 [[ $# == 1 ]] || fail 'Unexpected arguments'
@@ -43,7 +43,11 @@ config=$state/compose.env
 version=$(cat internal/version/VERSION)
 export RELAY_MANAGED_VERSION="$version"
 fresh=no
-if [[ ! -e $state && ! -L $state ]]; then
+if [[ $action == restore ]]; then
+  [[ ! -e $state && ! -L $state ]] || fail 'Restore requires a new checkout without internal state'
+  mkdir "$state"
+  fresh=yes
+elif [[ ! -e $state && ! -L $state ]]; then
   [[ $action == setup ]] || fail 'No managed installation. Run make setup first.'
   port=${RELAY_SETUP_PORT:-$default_port}
   if [[ $state == .relay-internal ]]; then
@@ -66,7 +70,10 @@ case $(uname -s) in
   *) [[ $(stat -c %a "$state") == 700 ]] || fail 'Require private installation directory 0700' ;;
 esac
 
-if [[ $fresh == yes ]]; then
+if [[ $action == restore ]]; then
+  source deploy/internal/recovery.sh
+  prepare_restore
+elif [[ $fresh == yes ]]; then
   project=$prefix$(openssl rand -hex 10)
   {
     printf 'COMPOSE_PROJECT_NAME=%s\nRELAY_LOCAL_PORT=%s\n' "$project" "$port"
@@ -96,6 +103,7 @@ volume=${project}_pgdata
 fingerprint=$(sha256sum < "$config")
 fingerprint=${fingerprint%% *}
 if [[ $fresh == yes ]]; then
+  if docker volume inspect "$volume" >/dev/null 2>&1; then fail 'Refusing existing volume'; fi
   docker volume create --label "relay.local.config=$fingerprint" "$volume" >/dev/null
 fi
 binding=$(docker volume inspect --format '{{index .Labels "relay.local.config"}}' "$volume" 2>/dev/null | tr -d '\r') ||
@@ -131,7 +139,10 @@ doctor() {
   fi
 }
 if [[ $state == .relay-internal ]]; then
+  if [[ $action != restore && -e $state/restoring ]]; then fail 'Incomplete restore. Keep this installation offline.'; fi
   case "$action" in
+    backup-full) source deploy/internal/recovery.sh; full_backup; exit 0 ;;
+    restore) finish_restore; exit 0 ;;
     setup|start|restart|apply|list|cert) internal_action; exit 0 ;;
   esac
 fi

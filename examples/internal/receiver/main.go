@@ -1,6 +1,5 @@
 // Command receiver is a deliberately small, isolated order-service demo.
-// Its deduplication state is volatile. A real consumer must commit the ID and
-// the business mutation atomically in durable storage before returning 2xx.
+// Inbox and ledger entries commit atomically in a dedicated database.
 package main
 
 import (
@@ -19,8 +18,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -35,8 +35,14 @@ func main() {
 		logger.Error("tls_unavailable")
 		os.Exit(1)
 	}
+	pool, err := openInbox()
+	if err != nil {
+		logger.Error("inbox_unavailable")
+		os.Exit(1)
+	}
+	defer pool.Close()
 	srv := http.Server{
-		Handler:           newReceiver("/run/receiver/secret", logger, time.Now),
+		Handler:           newReceiver("/run/receiver/secret", logger, time.Now, (&inbox{db: pool}).apply),
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
 		ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192,
 		ErrorLog: log.New(io.Discard, "", 0),
@@ -57,15 +63,14 @@ func main() {
 }
 
 type receiver struct {
-	path    string
-	log     *slog.Logger
-	now     func() time.Time
-	mu      sync.Mutex
-	applied map[string]bool
+	path  string
+	log   *slog.Logger
+	now   func() time.Time
+	apply func(context.Context, string, string) (string, error)
 }
 
-func newReceiver(path string, logger *slog.Logger, now func() time.Time) *receiver {
-	return &receiver{path: path, log: logger, now: now, applied: make(map[string]bool)}
+func newReceiver(path string, logger *slog.Logger, now func() time.Time, apply func(context.Context, string, string) (string, error)) *receiver {
+	return &receiver{path: path, log: logger, now: now, apply: apply}
 }
 
 var uuid = regexp.MustCompile("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
@@ -146,9 +151,17 @@ func (s *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	result := s.apply(r.Header.Get("Webhook-Id"), event.Type)
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	result, err := s.apply(ctx, r.Header.Get("Webhook-Id"), event.Type)
+	cancel()
+	if err != nil {
+		s.log.Warn("inbox_unavailable")
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(503)
+		return
+	}
 	s.log.Info(result, "type", event.Type)
-	if result == "retry" || result == "full" {
+	if result == "retry" {
 		w.Header().Set("Retry-After", "1")
 		w.WriteHeader(503)
 		return
@@ -164,22 +177,62 @@ func (s *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-func (s *receiver) apply(id, kind string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	done, seen := s.applied[id]
-	if done {
-		return "duplicate"
+const receiverDB = "postgres://consumer@inbox-db:5432/postgres?sslmode=disable"
+
+func openInbox() (*pgxpool.Pool, error) {
+	raw, err := os.ReadFile("/run/inbox-password")
+	if err != nil {
+		return nil, err
 	}
-	if !seen {
-		if len(s.applied) >= 100000 {
-			return "full"
+	defer clear(raw)
+	cfg, err := pgxpool.ParseConfig(receiverDB)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ConnConfig.Password = strings.TrimSpace(string(raw))
+	cfg.MaxConns = 4
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
+}
+
+// The retry marker simulates a transient failure. It is never used as an
+// acknowledgment. Only the inbox and ledger represent completed processing.
+func (s *inbox) apply(ctx context.Context, id, kind string) (string, error) {
+	if kind == "payment.success" {
+		tag, err := s.db.Exec(ctx, "INSERT INTO retries(event_id) VALUES ($1) ON CONFLICT DO NOTHING", id)
+		if err != nil {
+			return "", err
 		}
-		if kind == "payment.success" {
-			s.applied[id] = false
-			return "retry"
+		if tag.RowsAffected() == 1 {
+			return "retry", nil
 		}
 	}
-	s.applied[id] = true
-	return "applied"
+	// A single implicit PostgreSQL transaction. Concurrent conflicts wait
+	// for commit/rollback. Only a newly inserted ID produces a ledger row.
+	tag, err := s.db.Exec(ctx, `
+		WITH accepted AS (
+			INSERT INTO inbox(event_id, kind) VALUES ($1, $2)
+			ON CONFLICT (event_id) DO NOTHING RETURNING event_id, kind
+		)
+		INSERT INTO effects(event_id, kind) SELECT event_id, kind FROM accepted`, id, kind)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "duplicate", nil
+	}
+	return "applied", nil
+}
+
+type inbox struct {
+	db *pgxpool.Pool
 }

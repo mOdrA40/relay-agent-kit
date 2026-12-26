@@ -1,6 +1,10 @@
 -- name: CountEnabledEndpoints :one
 SELECT count(*) FROM endpoints WHERE tenant_id = $1 AND enabled;
 
+-- name: RecoverySigningMaterial :one
+SELECT signing_key_version, nonce, encrypted_secret FROM endpoints
+WHERE tenant_id = $1 AND id = $2 AND url = $3 AND master_key_id = $4 AND enabled;
+
 -- name: CreateEndpoint :one
 INSERT INTO endpoints (tenant_id, id, url, signing_key_version, master_key_id, encrypted_secret, nonce)
 VALUES ($1, $2, $3, $4, $5, $6, $7)

@@ -16,7 +16,7 @@ import (
 
 func TestLocalOnly(t *testing.T) {
 	t.Setenv("RELAY_ENV", "production")
-	if run(nil) == nil || run([]string{"validate"}) == nil {
+	if run(nil) == nil || run([]string{"validate"}) == nil || run([]string{"verify"}) == nil {
 		t.Fatal("accepted production mode")
 	}
 }

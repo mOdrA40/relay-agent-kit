@@ -36,6 +36,12 @@ Ikuti [contoh Payment, Orders dan Billing](docs/runbooks/INTERNAL.md)
 untuk menyiapkan penerima, mengirim event dan memeriksa hasilnya.
 Profil ini khusus lokal. Paket standar tetap menolak tujuan privat.
 
+Contoh [penerima PostgreSQL](docs/runbooks/RECEIVER.md) menyimpan ID event
+dan efek bisnis secara atomik. [Pemulihan internal](docs/runbooks/INTERNAL-RECOVERY.md)
+mencakup database dan state privat Relay. Backup penuh menghentikan API
+serta worker. Riwayat aplikasi penerima membutuhkan backup tersendiri.
+Aktivasi produksi tetap memerlukan [bukti di lokasi target](docs/release/readiness.md).
+
 ## Mencoba v0.2.0-rc.1
 
 Untuk memeriksa paket di laptop, jalankan `make release-smoke` dari

@@ -45,5 +45,5 @@ when its IP changes. Drain before reassigning addresses or changing subscription
 Removed or replaced endpoints are disabled. Historical rows are retained.
 New subscriptions do not backfill events. Publishers targeting both stacks
 need separate credentials and independent admissions. There is no atomic
-cross-stack fan-out. The example consumer's volatile deduplication is for
-tests only. See the [operator procedure](../runbooks/INTERNAL.md).
+cross-stack fan-out. M15 replaced the example consumer's volatile map with
+a dedicated PostgreSQL inbox. See the [operator procedure](../runbooks/INTERNAL.md).

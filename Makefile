@@ -81,9 +81,13 @@ test-local:
 	bash tests/integration/local.sh
 
 INTERNAL_ACTIONS := internal-setup internal-start internal-stop internal-restart internal-doctor internal-tenant internal-key internal-revoke internal-backup internal-apply internal-list internal-cert
-.PHONY: $(INTERNAL_ACTIONS) test-internal
+INTERNAL_ACTIONS += internal-backup-full internal-restore
+.PHONY: $(INTERNAL_ACTIONS) test-internal test-internal-recovery
 $(INTERNAL_ACTIONS):
 	@bash deploy/local/relay.sh $@
 
 test-internal:
 	bash tests/integration/internal.sh
+
+test-internal-recovery:
+	bash tests/integration/internal-recovery.sh

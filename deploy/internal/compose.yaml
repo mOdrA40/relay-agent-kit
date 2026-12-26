@@ -21,6 +21,24 @@ services:
     networks: [default, receivers]
     healthcheck:
       test: ["CMD", "/bin/relay-worker", "readycheck"]
+  verify:
+    profiles: [operator]
+    image: ${COMPOSE_PROJECT_NAME}-app:${RELAY_MANAGED_VERSION}
+    pull_policy: never
+    user: "${RELAY_OWNER_UID:?missing owner}:${RELAY_OWNER_GID:?missing group}"
+    entrypoint: ["/bin/apply", "verify"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      RELAY_ENV: local
+      DATABASE_URL: postgres://relay_worker:${INTERNAL_WORKER_PASSWORD}@postgres:5432/relay?sslmode=disable
+      RELAY_MASTER_KEY_B64: ${RELAY_MASTER_KEY_B64}
+      RELAY_MASTER_KEY_ID: ${RELAY_MASTER_KEY_ID}
+      RELAY_SERVICE_SUBNET: ${RELAY_SERVICE_SUBNET}
+    volumes:
+      - ./.relay-internal/current:/registry:ro
+      - ./.relay-internal/keys:/keys:ro
   registry:
     profiles: [operator]
     image: ${COMPOSE_PROJECT_NAME}-app:${RELAY_MANAGED_VERSION}

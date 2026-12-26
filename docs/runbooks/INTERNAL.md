@@ -80,12 +80,13 @@ laptop terisolasi karena koneksi API contoh memakai HTTP.
 
 Di Git Bash atau Bash, sesuaikan UUID dan lokasi file. Build berikut
 hanya membuat contoh penerima satu kali. Gunakan image yang sama untuk
-Billing. Contoh tidak menyimpan deduplikasi setelah proses berhenti.
+Billing. Setiap penerima menggunakan [database terpisah](RECEIVER.md)
+untuk menyimpan ID event dan efek bisnis dalam satu transaksi.
 
 ```bash
 tenant=TENANT_UUID
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .relay-internal/compose.env)
-docker build -t "$project-receiver" examples/internal/receiver
+docker build -f examples/internal/receiver/Dockerfile -t "$project-receiver" .
 bash examples/internal/receiver.sh orders "$tenant" 172.30.80.10
 export RELAY_EXAMPLE_TOKEN_FILE="$HOME/.relay-test/internal-token"
 export RELAY_INTERNAL_PORT=8181
@@ -126,7 +127,8 @@ docker logs "$project-orders"
 ```
 
 Harapkan dua tujuan dan satu applied baru per penerima. Untuk menghentikan
-dua contoh ini jalankan `docker stop "$project-orders" "$project-billing"`.
+dua contoh ini jalankan `docker stop "$project-orders" "$project-billing"`
+lalu `docker stop "$project-orders-db" "$project-billing-db"`.
 Untuk pengujian otomatis tanpa konfigurasi pribadi gunakan `make test-internal`.
 Tes memakai proyek sementara, port acak dan subnet 172.30.81.0/24.
 
@@ -155,10 +157,9 @@ Tes memakai proyek sementara, port acak dan subnet 172.30.81.0/24.
   membangun image, misalnya upgrade. Sebelum sertifikat kedaluwarsa,
   siapkan nama baru dengan sertifikat baru dan pindahkan rute setelah
   drain. Untuk pergantian CA gunakan instalasi terpisah dan uji ulang.
-- `internal-backup` mengikuti [prosedur lokal](LOCAL.md) untuk database.
-  Simpan terpisah salinan terenkripsi seluruh state privat yang konsisten
-  termasuk konfigurasi, keys, TLS dan CA saat layanan dihentikan.
-  Arsip DB saja tidak memulihkan profil. Belum ada otomasi pemulihan
-  lengkap profil internal. Jangan menyalin kredensial ke Git.
+- `internal-backup` mengikuti [prosedur lokal](LOCAL.md) untuk database saja.
+  Gunakan [backup dan pemulihan lengkap Relay](INTERNAL-RECOVERY.md)
+  untuk menyimpan database, konfigurasi, kunci, TLS dan CA bersama.
+  Simpan riwayat penerima secara terpisah.
 - [ADR-0005](../adr/0005-internal-delivery.md) menjelaskan batas
   isolasi. Tidak ada izin jaringan privat untuk binary produksi.

@@ -35,6 +35,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 1 && args[0] == "verify" {
+		return verifySnapshot()
+	}
 	if os.Getenv("RELAY_ENV") != "local" || len(args) > 1 || (len(args) == 1 && args[0] != "validate") {
 		return errors.New("expected local registry operation")
 	}

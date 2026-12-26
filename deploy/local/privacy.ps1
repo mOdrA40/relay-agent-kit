@@ -1,6 +1,7 @@
 # Git Bash umask does not reliably constrain inherited NTFS permissions.
 param([ValidateSet('yes', 'no')][string]$Fresh,
-      [ValidateSet('.relay-local', '.relay-internal')][string]$State = '.relay-local')
+      [ValidateSet('.relay-local', '.relay-internal', '.relay-receivers')][string]$State = '.relay-local',
+      [ValidatePattern('^relayinternal[0-9a-f]{20}-[a-z][a-z0-9-]{0,61}$')][string]$Receiver)
 $ErrorActionPreference = 'Stop'
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $directory = Get-Item -Force -LiteralPath $State
@@ -17,7 +18,16 @@ if ($Fresh -eq 'yes') {
     $directory.SetAccessControl($acl)
 }
 $paths = @($directory.FullName)
-if ($Fresh -eq 'no') { $paths += (Join-Path $directory.FullName 'compose.env') }
+if ($State -eq '.relay-receivers') {
+    if (!$Receiver) { throw 'Missing receiver name' }
+    $service = Join-Path $directory.FullName $Receiver
+    if (Test-Path -LiteralPath $service) {
+        $paths += $service
+        $paths += (Join-Path $service 'password')
+    }
+} elseif ($Fresh -eq 'no') {
+    $paths += (Join-Path $directory.FullName 'compose.env')
+}
 foreach ($path in $paths) {
     $item = Get-Item -Force -LiteralPath $path
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe state path' }

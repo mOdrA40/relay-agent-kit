@@ -32,7 +32,22 @@ func sample(t *testing.T) (*receiver, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	out := new(bytes.Buffer)
-	return newReceiver(path, slog.New(slog.NewJSONHandler(out, nil)), func() time.Time { return time.Unix(sampleTime, 0) }), out
+	// Handler-only fixture. PostgreSQL atomicity is tested in tests/integration/internal.sh.
+	var mu sync.Mutex
+	applied := make(map[string]bool)
+	apply := func(_ context.Context, id, kind string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if done, seen := applied[id]; done {
+			return "duplicate", nil
+		} else if !seen && kind == "payment.success" {
+			applied[id] = false
+			return "retry", nil
+		}
+		applied[id] = true
+		return "applied", nil
+	}
+	return newReceiver(path, slog.New(slog.NewJSONHandler(out, nil)), func() time.Time { return time.Unix(sampleTime, 0) }, apply), out
 }
 
 func signed(body string, ts int) *http.Request {
@@ -119,5 +134,20 @@ func TestSlowEffectSurvivesCancellation(t *testing.T) {
 	expect(t, h, signed(body, sampleTime), 204)
 	if !strings.Contains(logs.String(), `"msg":"duplicate"`) {
 		t.Fatal("missing dedup after interruption")
+	}
+}
+
+func TestDatabaseFailureIsRetryableAndRedacted(t *testing.T) {
+	h, logs := sample(t)
+	h.apply = func(ctx context.Context, _, _ string) (string, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("missing deadline")
+		}
+		return "", fmt.Errorf("sensitive database details")
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, signed(`{"type":"payment.batch"}`, sampleTime))
+	if w.Code != 503 || w.Header().Get("Retry-After") != "1" || w.Body.Len() != 0 || strings.Contains(logs.String(), "sensitive") {
+		t.Fatal("unsafe or non-retryable storage failure")
 	}
 }

@@ -8,6 +8,7 @@ unset RELAY_LOCAL_PORT RELAY_MASTER_KEY_B64 RELAY_MASTER_KEY_ID RELAY_SERVICE_SU
 tmp=$(mktemp -d)
 mkdir "$tmp/src"
 cp -R Dockerfile .dockerignore compose.yaml go.mod go.sum cmd internal db deploy examples "$tmp/src/"
+cp -R tests/integration/receiverprobe "$tmp/src/"
 cd "$tmp/src"
 state=.relay-internal
 config=$state/compose.env
@@ -20,7 +21,11 @@ cleanup() {
   if [[ -f $config ]]; then
     project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$config")
     if [[ $project =~ ^relayinternal[0-9a-f]{20}$ ]]; then
-      docker rm -f "$project-orders" "$project-billing" >/dev/null 2>&1 || true
+      for name in orders billing; do
+        docker rm -fv "$project-$name" "$project-$name-db" >/dev/null 2>&1 || true
+        docker volume rm "$project-$name-data" >/dev/null 2>&1 || true
+        docker network rm "$project-$name-private" >/dev/null 2>&1 || true
+      done
       dc down --remove-orphans >/dev/null 2>&1 || true
       docker volume rm "${project}_pgdata" >/dev/null 2>&1 || true
       docker image rm "$project-app:$RELAY_MANAGED_VERSION" "$project-receiver" >/dev/null 2>&1 || true
@@ -33,6 +38,16 @@ trap cleanup EXIT
 trap 'echo "internal test failed at line $LINENO" >&2' ERR
 ops() { bash deploy/local/relay.sh "internal-$1"; }
 sql() { dc exec -T postgres psql -XAtqw -U postgres -d relay -v ON_ERROR_STOP=1 -c "$1" | tr -d '\r'; }
+receiver_sql() {
+  docker exec "$project-orders-db" psql -XAtqw -U postgres -d postgres -v ON_ERROR_STOP=1 -c "$1" | tr -d '\r'
+}
+probe() {
+  docker run --rm --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --network "${project}_receivers" --user "$(id -u):$(id -g)" \
+    -v "$base/probe:/probe:ro" -v "$base/$state/ca.crt:/ca.crt:ro" \
+    -v "$base/$state/keys/$tenant/$endpoint:/run/receiver:ro" \
+    --entrypoint /probe "$project-receiver" "$1"
+}
 expect() {
   for _ in {1..45}; do
     got=$(sql "$1")
@@ -61,7 +76,9 @@ ops setup
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$config")
 [[ $project =~ ^relayinternal[0-9a-f]{20}$ ]]
 go build -o payment.exe ./examples/internal/payment
-docker build -q -t "$project-receiver" examples/internal/receiver
+base=$(pwd -W 2>/dev/null || pwd)
+CGO_ENABLED=0 GOOS=linux go build -o probe ./receiverprobe
+docker build -q -f examples/internal/receiver/Dockerfile -t "$project-receiver" .
 tenant=$(printf 'Payment\n' | ops tenant | tr -d '\r')
 other=$(printf 'Other\n' | ops tenant | tr -d '\r')
 [[ $tenant =~ ^[a-f0-9-]{36}$ && $other =~ ^[a-f0-9-]{36}$ ]]
@@ -95,14 +112,17 @@ for _ in {1..25}; do
 done
 dc kill -s SIGKILL worker
 expect "SELECT state FROM deliveries WHERE event_id='${result% *}'" in_flight
+test "$(docker logs "$project-orders" 2>&1 | grep -c '"msg":"applied","type":"payment.slow"')" = 1
+test "$(receiver_sql "SELECT count(*) FROM effects WHERE event_id='${result% *}'")" = 1
+docker stop "$project-orders" >/dev/null
+bash examples/internal/receiver.sh orders "$tenant" 172.30.81.10
 sql "UPDATE deliveries SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE state='in_flight'"
 dc up -d --no-deps --wait --wait-timeout 90 worker
 expect "SELECT state||attempt_count FROM deliveries WHERE event_id='${result% *}'" succeeded2
 expect "SELECT count(*) FROM delivery_attempts WHERE outcome='ambiguous'" 1
-for action in applied duplicate; do
-  test "$(docker logs "$project-orders" 2>&1 | grep -c "\"msg\":\"$action\",\"type\":\"payment.slow\"")" = 1
-done
-echo 'SIGKILL, ambiguous lease recovery and deduplication OK'
+test "$(docker logs "$project-orders" 2>&1 | grep -c '"msg":"duplicate","type":"payment.slow"')" = 1
+test "$(receiver_sql "SELECT count(*) FROM effects WHERE event_id='${result% *}'")" = 1
+echo 'SIGKILL, ambiguous lease recovery and persisted deduplication after receiver restart OK'
 printf '[%s]\n' "${orders/172.30.81.10/169.254.169.254}" > "$state/services.json"
 if ops apply > ../rejection 2>&1; then exit 1; fi
 test "$(status "endpoints/$endpoint")" = 200
@@ -119,6 +139,26 @@ for name in orders billing; do
   test "$(docker logs "$project-$name" 2>&1 | grep -c '"msg":"applied","type":"other"')" = 50
 done
 echo '100 signed deliveries, zero backlog, unchanged API and worker images'
+# Force a database failure after the inbox insert, then redeliver the same ID.
+counts="SELECT (SELECT count(*) FROM inbox), (SELECT count(*) FROM effects)"
+test "$(receiver_sql "$counts")" = '52|52'
+probe tamper
+test "$(receiver_sql "$counts")" = '52|52'
+receiver_sql 'ALTER TABLE effects ADD CONSTRAINT fail_effect CHECK (false) NOT VALID'
+probe unavailable
+test "$(receiver_sql "$counts")" = '52|52'
+receiver_sql 'ALTER TABLE effects DROP CONSTRAINT fail_effect'
+docker stop "$project-orders-db" >/dev/null
+probe unavailable
+outage=$(./payment.exe payment.success outage)
+expect "SELECT EXISTS (SELECT 1 FROM delivery_attempts a JOIN deliveries d ON d.tenant_id=a.tenant_id AND d.id=a.delivery_id WHERE d.event_id='${outage% *}' AND a.http_status=503)" t
+docker start "$project-orders-db" >/dev/null
+expect "SELECT state FROM deliveries WHERE event_id='${outage% *}'" succeeded
+test "$(receiver_sql "SELECT count(*) FROM effects WHERE event_id='${outage% *}'")" = 1
+test "$(receiver_sql "$counts")" = '53|53'
+probe concurrent
+test "$(receiver_sql "$counts")" = '54|54'
+echo 'tamper denial, transaction rollback, DB outage and 10 concurrent signed retries OK'
 auth "$other"
 test "$(status "endpoints/$endpoint")" = 404
 [[ $(./payment.exe payment.batch isolated) == *" 0" ]]
