@@ -1,5 +1,23 @@
 # Verification strategy
 
+## M21 and M22 on Windows
+
+Use [the observer runbook](runbooks/OBSERVATION.md) for the live schedule.
+From the trusted checkout, run `powershell.exe -NoProfile -NonInteractive -File tests/laptop-metrics.ps1`
+and `powershell.exe -NoProfile -NonInteractive -File tests/laptop-observe.ps1`.
+They simulate service failures, expiry, digest changes, privacy signals, timing,
+interruption and daily rollover. The Windows CI job runs both scripts and
+`go test -race -count=1 ./...`, including the observer launcher and concurrent
+HTTP requests during metrics collection. For local Windows amd64 builds,
+select a 64-bit MinGW-w64 compiler via `CC` in the current shell. If Go
+cannot open a linked test executable, the package has not run. Check the
+Windows job for the same commit and investigate local file access separately.
+The real smoke test uses `observe-task.ps1 run` followed by a scheduled
+sample. Check task exit codes, the 2/2/2 totals and no second probe in
+the same interval. Compare managed Docker IDs and the live journal before
+and after. The Bash probe is Windows-only and needs the running RC2 images.
+Neither the isolated smoke nor simulated days prove long-term stability.
+
 ## Docker test cleanup
 
 Run `make test-integration` or `make bench` from the repository root.

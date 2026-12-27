@@ -3,15 +3,69 @@ package httpapi
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"relay.local/relay/internal/store"
 	"relay.local/relay/internal/telemetry"
 )
+
+// Monitoring can scrape the same registry while the API serves requests.
+// Use read-only requests so concurrent writes to the test spy cannot
+// interfere with the race detector's observations of the handler.
+func TestConcurrentRequestsAndScrapes(t *testing.T) {
+	s, a, _ := setup(t)
+	e := &eventSpy{spy: s, event: store.Event{ID: newUUID(), Type: "order.created"}}
+	a.events, a.metrics = e, telemetry.New()
+	h, metrics := a.routes(), a.metrics.Handler()
+	path := "/v1/events/" + e.event.ID.String()
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	const rounds = 12
+	for _, status := range []int{http.StatusOK, http.StatusUnauthorized} {
+		wg.Go(func() {
+			<-start
+			for range rounds {
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				if status == http.StatusOK {
+					req.Header.Set("Authorization", "Bearer "+s.token)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != status {
+					t.Errorf("GET status = %d, want %d", rec.Code, status)
+				}
+			}
+		})
+	}
+	scrape := func() string {
+		rec := httptest.NewRecorder()
+		metrics.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || strings.Contains(body, s.token) || strings.Contains(body, e.event.ID.String()) {
+			t.Error("scrape failed or exposed request data")
+		}
+		return body
+	}
+	close(start)
+	for range rounds {
+		scrape()
+	}
+	wg.Wait()
+	body := scrape()
+	// Authentication rejects the second request before route matching.
+	for class, route := range map[string]string{"2xx": "/v1/events/{id}", "4xx": "unmatched"} {
+		want := fmt.Sprintf(`relay_http_request_duration_seconds_count{method="GET",route="%s",status_class="%s"} %d`, route, class, rounds)
+		if !strings.Contains(body, want+"\n") {
+			t.Errorf("unexpected final count for %s", class)
+		}
+	}
+}
 
 func TestAPITelemetryUsesTemplatesAndCountsNewEvents(t *testing.T) {
 	const private = "sensitive-test-value"

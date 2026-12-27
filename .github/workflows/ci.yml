@@ -3,6 +3,21 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.5'
+      - run: go test -race -count=1 ./...
+      - shell: powershell
+        run: ./tests/laptop-metrics.ps1
+      - shell: powershell
+        run: ./tests/laptop-observe.ps1
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

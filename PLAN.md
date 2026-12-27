@@ -119,5 +119,13 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Build reproducible standard archives and a separate Windows laptop kit. Verify the extracted kit on an isolated Compose project, including encrypted backup, project identity rejection and readiness. Document first install, semi-automatic operation, upgrade, recovery and rollback.
 - Preserve the active RC1 installation, scheduled tasks and volumes. No automatic live upgrade, public distribution, Windows reboot or physical offline backup claim.
 
+## M21 — Local operational monitoring
+- Sample the managed internal installation every 15 minutes in the owner's Windows session. Keep Docker startup manual and use a hidden limited task. Skip maintenance and operator pauses. Persist local daily summaries of service health, resource use, queue age, retries, backup digest and age, certificate expiry and bounded log signals. Do not store raw logs, business data or credentials.
+- Verify ownership guards, redaction, scheduler and live read-only health. Never start or restart applications from the observer.
+
+## M22 — Intermittent laptop soak
+- Use throwaway synthetic Git commits and isolated PostgreSQL and signed HTTPS journal delivery. Re-submit the second event, match both receipts to successful deliveries and clean up only the fixture. No real tenant writes, automatic promotion or physical backup claim.
+- Observe for 7 to 14 elapsed days. Record sampled active time, gaps, delivery and effect totals, service transitions, delayed backups, growth and probe failures. Separate initial activation from the longitudinal release review. Investigate missing receipts, duplicate effects, OOM, crashes, stuck work and secret signals before promotion.
+
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, multi-worker endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

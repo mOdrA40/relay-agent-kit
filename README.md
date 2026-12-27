@@ -1,5 +1,8 @@
 # Relay — Reliable Webhook Delivery Platform
 
+Untuk checkout Windows dengan RC2 dan jurnal aktif, lihat
+[monitoring lokal dan soak test M21–M22](docs/runbooks/OBSERVATION.md).
+
 **Windows, pengiriman internal, dan backup terjadwal** — gunakan
 [panduan instalasi laptop RC2](docs/release/LAPTOP-INSTALL.md).
 Jika RC1 sudah aktif, periksa `.\relay.ps1 internal-status` dari checkout
