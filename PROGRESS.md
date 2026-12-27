@@ -340,3 +340,8 @@ Status as of 2026-12-24: [single-laptop automation](docs/runbooks/LAPTOP.md) is 
 
 - Added concurrent authenticated and rejected HTTP reads during metrics scrapes, checking counts and redaction. `go test -count=5 -run TestConcurrentRequestsAndScrapes ./internal/httpapi` exited 0. Both Windows PowerShell fixture suites and `bash -n tests/integration/soak.sh` passed again.
 - Native `mingw32-make check` exited 2. Go 1.27.5 reported access denied reopening the linked httpapi.test.exe before execution. A cold Go cache, atomic coverage, Strawberry GCC 13.2.0 and isolated LLVM-MinGW 20261215 (Clang 23.1.8) reproduced the error. No local security exceptions or test exclusions. Added a Windows 2025 job for the complete race suite and both PowerShell fixtures alongside Linux CI.
+
+### Local race verification with Docker Desktop (2026-12-27)
+
+- Native Windows `go test -race -count=1 ./...` exited 1 again at httpapi.test.exe before execution. The previous file lock was attributed to Bitdefender Virus Shield by Windows Restart Manager. Full native Windows verification remains blocked locally. [Windows CI on 22ddb7d](https://github.com/mOdrA40/relay-agent-kit/actions/runs/52100498279/job/161100070354) passed. No antivirus settings changed.
+- Added an explicit alternative without changing the native gate. `mingw32-make test-race-docker` exited 0 on desktop-linux with 18 Linux packages passing, including internal/httpapi in 1.148s, then tools/observe on Windows in 1.435s. Windows tools/laptop built without test files. With a missing Docker context the target failed as expected (exit 2). No release or database changes.

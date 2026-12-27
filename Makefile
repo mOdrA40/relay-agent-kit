@@ -42,6 +42,14 @@ test:
 test-race:
 	go test -race -count=1 ./...
 
+# Explicit local alternative. Keep the native test-race gate unchanged.
+.PHONY: test-race-docker
+test-race-docker:
+	docker --context desktop-linux buildx build --no-cache-filter race --output=type=cacheonly --progress=plain -f tests/race.Dockerfile .
+ifeq ($(OS),Windows_NT)
+	go test -race -count=1 ./tools/laptop ./tools/observe
+endif
+
 test-integration:
 	sh tests/integration/with-cleanup.sh go test -tags=integration -count=1 -timeout=3m ./...
 	sh tests/integration/m0.sh "$(MAKE)"

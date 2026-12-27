@@ -12,6 +12,30 @@ HTTP requests during metrics collection. For local Windows amd64 builds,
 select a 64-bit MinGW-w64 compiler via `CC` in the current shell. If Go
 cannot open a linked test executable, the package has not run. Check the
 Windows job for the same commit and investigate local file access separately.
+
+### Local race tests with Docker Desktop
+
+With Docker Desktop already running in Linux mode, run the following from
+PowerShell on the laptop with Git for Windows and Strawberry GCC x64.
+The environment changes apply only to the current shell.
+
+```powershell
+$env:Path = "$(go env GOROOT)\bin;C:\Program Files\Git\bin;C:\Program Files\Git\usr\bin;C:\Strawberry\c\bin;$env:Path"
+$env:CC = 'C:\Strawberry\c\bin\gcc.exe'
+mingw32-make test-race-docker
+```
+
+The explicit target runs the Linux suite in BuildKit and then builds the
+Windows launcher packages and runs their available Windows tests. The
+dependency stage may download verified modules. The race stage always
+runs afresh with networking disabled and a read-only source mount. BuildKit
+retains build cache. No tagged image, Compose stack or volume is required.
+Keep the native Windows CI job and `make test-race` for full Windows evidence.
+Do not disable antivirus or add exclusions. If local native builds remain
+blocked, check the antivirus event history for the specific test executable.
+
+### Live observer verification
+
 The real smoke test uses `observe-task.ps1 run` followed by a scheduled
 sample. Check task exit codes, the 2/2/2 totals and no second probe in
 the same interval. Compare managed Docker IDs and the live journal before
