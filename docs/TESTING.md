@@ -98,7 +98,13 @@ archives, stale receipts and explicit operator stop. On Windows additionally
 run `powershell.exe -NoProfile -File tests/laptop-tasks.ps1` for task XML
 and ownership checks with an in-memory scheduler, then
 `bash tests/integration/laptop-windows.sh` for the PowerShell entry point
-with private temporary storage on subnet .85. Neither test restarts Windows
+with private temporary storage on subnet .85. The Windows fixture ages only
+its own enable marker, checks catch-up without a pending file, decrypts both
+archive members and requires an unchanged receipt and one archive after a
+late trigger and another watchdog run. The dispatcher tests cover the 03:00
+boundary, contention, invalid receipts, offline manual requests and retry.
+Use `bash tests/integration/internal-recovery.sh` separately for a synthetic
+restore on subnet .82 with a new cluster and a pending delivery. Neither test restarts Windows
 or Docker Desktop. Check actual registration and logon separately using
 the [laptop runbook](runbooks/LAPTOP.md).
 

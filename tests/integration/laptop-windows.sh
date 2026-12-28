@@ -50,7 +50,14 @@ ps internal-setup
 project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$config")
 [[ $project =~ ^relayinternal[0-9a-f]{20}$ ]]
 ps internal-enable
-ps internal-scheduled-backup -ExpectedProject "$project"
+# Simulate a missed first trigger in this newly created project. No real
+# scheduler, clock, installation or archive outside the fixture is changed.
+test ! -e .relay-internal/last-backup
+test ! -e .relay-internal/backup-due
+touch -d '3 days ago' .relay-internal/laptop-enabled
+ps internal-reconcile -ExpectedProject "$project"
+test -s .relay-internal/last-backup
+test ! -e .relay-internal/backup-due
 test ! -e .relay-internal/paused
 read -r _ digest name < .relay-internal/last-backup
 archive="../appdata/Relay-Archives-$project/$name"
@@ -60,6 +67,14 @@ actual=$(sha256sum < "$archive")
 for member in db state; do
   tar -xOf "$archive" "$member.cms" | openssl cms -decrypt -binary -inform DER -inkey "$key" >/dev/null
 done
+cp .relay-internal/last-backup ../first-receipt
+ps internal-scheduled-backup -ExpectedProject "$project"
+ps internal-reconcile -ExpectedProject "$project"
+cmp ../first-receipt .relay-internal/last-backup
+archives=(../appdata/Relay-Archives-"$project"/internal-*.tar)
+test "${#archives[@]}" = 1
+test ! -e .relay-internal/backup-due
+echo 'Missed slot recovered once, late trigger and repeated watchdog deduplicated'
 if ps internal-reconcile -ExpectedProject relayinternal00000000000000000000 > ../reject 2>&1; then exit 1; fi
 ps internal-doctor
 echo 'Windows protected backup, project guard and readiness verified'

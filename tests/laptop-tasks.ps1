@@ -162,11 +162,28 @@ try {
     Copy-Item -LiteralPath (Join-Path $checkout 'relay.ps1') -Destination $entry -Force
     $local = New-Item -ItemType Directory -Path (Join-Path $rootPath 'deploy\local')
     Set-Content (Join-Path $folderPath 'storage.ps1') -Value '# fixture'
-    Set-Content (Join-Path $local.FullName 'relay.sh') -Encoding ascii -Value 'echo "$1" >> actions'
+    [IO.File]::WriteAllText((Join-Path $local.FullName 'relay.sh'), @'
+echo "$1" >> actions
+if [[ $1 == internal-scheduled-backup && -e fail-backup ]]; then exit 23; fi
+'@.Replace("`r", ''))
     $private = Split-Path -Parent $testEnv
-    $null = New-Item -ItemType File -Path (Join-Path $private 'laptop-enabled')
+    $enabled = Join-Path $private 'laptop-enabled'
+    $null = New-Item -ItemType File -Path $enabled
     $calls = Join-Path $rootPath 'actions'
     $due = Join-Path $private 'backup-due'
+    $receipt = Join-Path $private 'last-backup'
+    $pause = Join-Path $private 'paused'
+    $failed = Join-Path $rootPath 'fail-backup'
+    function Set-FixtureReceipt([long]$Timestamp) {
+        $digest = 'a' * 64
+        [IO.File]::WriteAllText($receipt, "$Timestamp $digest internal-20261227T123456Z-test.tar`n")
+    }
+    function Assert-FixtureActions([string]$Expected) {
+        $actual = ''
+        if (Test-Path -LiteralPath $calls) { $actual = (Get-Content -LiteralPath $calls) -join ',' }
+        if ($actual -cne $Expected) { throw "Dispatcher expected [$Expected], observed [$actual]" }
+        if (Test-Path -LiteralPath $calls) { Remove-Item -LiteralPath $calls }
+    }
     $probe = @{ active = $false; unexpected = $false }
     function Get-Process { if ($probe.active) { 'desktop' } }
     function docker.exe {
@@ -179,9 +196,109 @@ try {
     if ($probe.unexpected -or (Test-Path $calls) -or !(Test-Path $due)) { throw 'Offline task activated Docker or lost backup' }
     $probe.active = $true
     & $entry internal-reconcile -ExpectedProject $fixture
-    if ($probe.unexpected -or (Get-Content $calls) -join ',' -ne 'internal-reconcile,internal-scheduled-backup') {
-        throw 'Recovery and deferred backup failed'
+    if ($probe.unexpected) { throw 'Unexpected Docker command during deferred backup' }
+    # The Bash stand-in only records actions. Simulate successful completion
+    # by removing the pending marker before testing a fresh installation.
+    Assert-FixtureActions 'internal-reconcile,internal-scheduled-backup'
+    Remove-Item -LiteralPath $due
+    & $entry internal-reconcile -ExpectedProject $fixture
+    Assert-FixtureActions 'internal-reconcile'
+    if (Test-Path -LiteralPath $due) { throw 'New installation replayed a slot before activation' }
+
+    # Windows missed the entire trigger, so there is no pending marker.
+    # Even several missed days must coalesce into one backup after readiness.
+    Set-FixtureReceipt ([DateTimeOffset]::Now.AddDays(-3).ToUnixTimeSeconds())
+    $null = New-Item -ItemType File -Path $pause
+    & $entry internal-reconcile -ExpectedProject $fixture
+    & $entry internal-scheduled-backup -ExpectedProject $fixture
+    Remove-Item -LiteralPath $pause
+    Remove-Item -LiteralPath $enabled
+    & $entry internal-reconcile -ExpectedProject $fixture
+    & $entry internal-scheduled-backup -ExpectedProject $fixture
+    $null = New-Item -ItemType File -Path $enabled
+    $foreign = 'relayinternal00000000000000000000'
+    $rejected = $false
+    try { & $entry internal-reconcile -ExpectedProject $foreign } catch {
+        if ($_.Exception.Message -cne 'Scheduled project mismatch') { throw }
+        $rejected = $true
     }
+    Assert-FixtureActions ''
+    if (!$rejected -or (Test-Path -LiteralPath $due)) { throw 'Inactive or foreign project enqueued work' }
+    $guard = [IO.File]::Open((Join-Path $private 'backup-scheduler.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        foreach ($jobAction in 'internal-reconcile','internal-scheduled-backup') {
+            & $entry $jobAction -ExpectedProject $fixture
+            if ($LASTEXITCODE -ne 0) { throw 'Contending task failed instead of yielding' }
+        }
+        Assert-FixtureActions ''
+        if (Test-Path -LiteralPath $due) { throw 'Contending task published a request' }
+    } finally { $guard.Dispose() }
+    [IO.File]::WriteAllText($due, $foreign)
+    $rejected = $false
+    try {
+        & $entry internal-reconcile -ExpectedProject $fixture
+        $rejected = $LASTEXITCODE -ne 0
+    } catch { $rejected = $true }
+    if (!$rejected -or [IO.File]::ReadAllText($due) -cne $foreign) { throw 'Foreign pending request adopted' }
+    Assert-FixtureActions ''
+    Remove-Item -LiteralPath $due
+    $null = New-Item -ItemType File -Path $failed
+    & $entry internal-reconcile -ExpectedProject $fixture
+    if ($LASTEXITCODE -eq 0 -or !(Test-Path -LiteralPath $due)) { throw 'Failed catch-up lost pending work' }
+    Assert-FixtureActions 'internal-reconcile,internal-scheduled-backup'
+    Remove-Item -LiteralPath $failed
+    & $entry internal-reconcile -ExpectedProject $fixture
+    if ($LASTEXITCODE -ne 0) { throw 'Catch-up retry failed' }
+    Assert-FixtureActions 'internal-reconcile,internal-scheduled-backup'
+
+    # Simulate termination between publishing last-backup and clearing
+    # backup-due. Neither a delayed task nor the watchdog may back up twice.
+    Set-FixtureReceipt ([DateTimeOffset]::Now.ToUnixTimeSeconds())
+    & $entry internal-reconcile -ExpectedProject $fixture
+    & $entry internal-scheduled-backup -ExpectedProject $fixture
+    Assert-FixtureActions 'internal-reconcile'
+    if (Test-Path -LiteralPath $due) { throw 'Already fulfilled request still pending' }
+
+    # Freeze the caller's local clock without exposing a clock override to operators.
+    $clock = [datetime]::new(2026, 12, 29, 2, 59, 59, [DateTimeKind]::Local)
+    function Get-Date { $clock }
+    Set-FixtureReceipt ([DateTimeOffset]$clock).ToUnixTimeSeconds()
+    & $entry internal-reconcile -ExpectedProject $fixture
+    Assert-FixtureActions 'internal-reconcile'
+    $clock = $clock.AddSeconds(1)
+    & $entry internal-reconcile -ExpectedProject $fixture
+    Assert-FixtureActions 'internal-reconcile,internal-scheduled-backup'
+    Set-FixtureReceipt ([DateTimeOffset]$clock).ToUnixTimeSeconds()
+    & $entry internal-reconcile -ExpectedProject $fixture
+    Assert-FixtureActions 'internal-reconcile'
+    if (Test-Path -LiteralPath $due) { throw 'Boundary receipt did not satisfy 03:00' }
+    foreach ($expectedError in 'Invalid backup receipt','Backup receipt is in the future') {
+        if ($expectedError -eq 'Invalid backup receipt') {
+            [IO.File]::WriteAllText($receipt, 'corrupt')
+        } else {
+            Set-FixtureReceipt (([DateTimeOffset]$clock).ToUnixTimeSeconds() + 1)
+        }
+        $rejected = $false
+        try { & $entry internal-reconcile -ExpectedProject $fixture } catch {
+            if ($_.Exception.Message -cne $expectedError) { throw }
+            $rejected = $true
+        }
+        Assert-FixtureActions 'internal-reconcile'
+        if (!$rejected -or (Test-Path -LiteralPath $due)) { throw "Expected $expectedError after recovery" }
+    }
+    Set-FixtureReceipt ([DateTimeOffset]$clock).ToUnixTimeSeconds()
+    [IO.File]::WriteAllText($due, $fixture)
+    $probe.active = $false
+    & $entry internal-scheduled-backup
+    Assert-FixtureActions ''
+    $probe.active = $true
+    & $entry internal-reconcile -ExpectedProject $fixture
+    Assert-FixtureActions 'internal-reconcile,internal-scheduled-backup'
+    Remove-Item -LiteralPath $due
+    & $entry internal-scheduled-backup
+    Assert-FixtureActions 'internal-scheduled-backup'
+    if ($probe.unexpected) { throw 'Dispatcher unexpectedly contacted Docker' }
+    Write-Output 'Missed trigger, retry, duplicate suppression, pause and manual backup checks passed'
     Add-Content -LiteralPath $testEnv -Value "COMPOSE_PROJECT_NAME=$fixture"
     Assert-Rejected install
     Write-Output 'Task generation, ownership, identity checks, scheduler settings and removal passed'

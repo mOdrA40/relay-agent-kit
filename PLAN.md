@@ -127,5 +127,9 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Use throwaway synthetic Git commits and isolated PostgreSQL and signed HTTPS journal delivery. Re-submit the second event, match both receipts to successful deliveries and clean up only the fixture. No real tenant writes, automatic promotion or physical backup claim.
 - Observe for 7 to 14 elapsed days. Record sampled active time, gaps, delivery and effect totals, service transitions, delayed backups, growth and probe failures. Separate initial activation from the longitudinal release review. Investigate missing receipts, duplicate effects, OOM, crashes, stuck work and secret signals before promotion.
 
+## M23 — Missed laptop backups and recovery
+- Detect missed local 03:00 triggers even without a pending marker. Coalesce overdue days after successful reconciliation, serialize Windows tasks, respect pauses and manual Docker startup, and suppress delayed duplicates.
+- Verify encrypted backup and isolated PostgreSQL recovery with synthetic data, including refusal of unsafe restores and delivery after restart. Check one live catch-up between regular M22 samples without resetting the soak. Offline media remains deferred.
+
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, multi-worker endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

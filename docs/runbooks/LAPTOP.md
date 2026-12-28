@@ -37,9 +37,23 @@ sebelum berganti branch, dan lepas tugas sebelum memindahkan folder.
   readiness dilaporkan. Layanan yang masih hidup tidak dimatikan paksa.
 - Backup penuh dijadwalkan pukul 03.00 lokal dengan StartWhenAvailable.
   Jika Docker belum aktif, penanda backup-due menyimpan satu permintaan.
-  Setelah Docker aktif, watchdog memulihkan layanan lalu menjalankan
-  backup tertunda. Jeda layanan bisa terjadi saat itu. Stop manual
-  tetap dihormati.
+  Setelah Docker aktif dan layanan pulih, watchdog membandingkan waktu
+  di `last-backup` dengan pukul 03.00 terakhir. Jika Windows melewatkan
+  seluruh pemicu, satu backup mengejar semua hari tertunda sekalipun
+  `backup-due` tidak ada. Instalasi tanpa riwayat dan tanpa permintaan
+  menunggu pukul 03.00 pertama sejak aktivasi. Stop manual tetap dihormati.
+  Backup yang selesai sejak pukul 03.00 memenuhi jadwal tersebut, termasuk
+  saat tugas Windows datang terlambat. Observer memeriksa hash arsip
+  secara terpisah. Bila catatan rusak atau waktunya di masa depan,
+  periksa jam lokal, arsip dan SHA-256 sebelum meminta backup manual.
+- Watchdog dan tugas Backup berbagi kunci eksklusif Windows. Berkas kosong
+  `backup-scheduler.lock` tetap ada setelah selesai dan tidak perlu dihapus.
+  Jika tugas lain memegang kunci, tunggu hingga selesai. Perintah PowerShell
+  `./relay.ps1 internal-scheduled-backup` tanpa `-ExpectedProject`
+  meminta backup tambahan meski jadwal sudah terpenuhi. Jika Docker
+  tertutup, permintaan ini menunggu sampai Docker dinyalakan manual.
+  Backup menghentikan API, worker dan jurnal sebentar. Jika `paused`
+  tertinggal setelah kegagalan, periksa kondisi instalasi sebelum melanjutkan.
   Task Scheduler dapat mengulang kegagalan dua kali dengan interval
   15 menit. API dan worker berhenti sementara selama backup M16.
   Kedua tugas mendapat batas enam jam karena watchdog juga menjalankan
