@@ -2,6 +2,7 @@
 
 Untuk checkout Windows dengan RC2 dan jurnal aktif, lihat
 [monitoring lokal dan soak test M21–M22](docs/runbooks/OBSERVATION.md).
+Sebelum menilai v0.2.0 stable, baca [pemeriksaan M24 dan temuan audit](docs/release/M24.md).
 
 **Windows, pengiriman internal, dan backup terjadwal** — gunakan
 [panduan instalasi laptop RC2](docs/release/LAPTOP-INSTALL.md).

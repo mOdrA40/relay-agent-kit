@@ -1,5 +1,15 @@
 # Verification strategy
 
+## M24 local release review
+
+Run `powershell.exe -NoProfile -NonInteractive -File tests/laptop-readiness.ps1`
+from the checkout. The fixture uses synthetic snapshots in memory, including
+the exact seven-day boundary, stale or incomplete samples, foreign ownership,
+backup expiry, probe failures, aggregate drift, ACL and version blockers.
+It must exit 0 without invoking Docker or reading production state.
+For a separate read-only review of local evidence see [M24](release/M24.md).
+Exit 1 from the live review means a release blocker, even when the fixture passes.
+
 ## M21 and M22 on Windows
 
 Use [the observer runbook](runbooks/OBSERVATION.md) for the live schedule.
