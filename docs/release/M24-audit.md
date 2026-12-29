@@ -7,7 +7,12 @@ perubahan izin, permintaan aplikasi, koneksi keluar, restart, pengambilan
 kunci privat, pemulihan arsip utama atau pemindaian aktif. Dokumen ini
 mencatat hasil pada waktu pemeriksaan dan tidak menjamin kondisi berikutnya.
 
-## Akses tulis checkout — tinggi, terbuka
+## Akses tulis checkout — tinggi pada saat audit
+
+**Tindak lanjut M25.** Hak tulis langsung checkout telah dibatasi setelah
+audit ini. Risiko pada folder induk bersama tetap terbuka. Lihat
+[hasil dan batas perlindungan](../runbooks/WINDOWS-ACL.md). Bagian di
+bawah mencatat kondisi sebelum perubahan.
 
 Aturan NTFS Allow yang diwarisi memberi **Authenticated Users** (SID
 `S-1-5-11`) hak Modify pada direktori induk, checkout, `.git`,

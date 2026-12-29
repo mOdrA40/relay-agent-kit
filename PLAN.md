@@ -135,5 +135,9 @@ Target: functional, self-hosted MVP in 4–6 weeks part-time as a planning estim
 - Evaluate RC2 observation evidence read-only, identify blockers and require human review even when checks pass. Exercise elapsed-time boundaries, gaps, alerts, invalid evidence, ownership and consistent delivery counts with synthetic fixtures.
 - Record local security findings, package and version consistency, draft changes and isolated installation, upgrade and rollback checks. No promotion, live modifications, external publication or offline export. Track unresolved risks separately from preparation.
 
+## M25 — Windows checkout permissions
+- Back up the checkout DACLs to owner-only local storage, verify restoration in a disposable fixture, restrict write access at the Relay root, and audit descendants. Preserve protected state, task definitions, parent and sibling permissions.
+- Verify launcher integrity, Git operations, dashboard read access and automatic M22 sampling without restarting services. Keep shared-parent replacement risk visible in the release review. No release or relocation.
+
 ## After MVP (new ADR required)
 Endpoint fairness/token buckets, zero-downtime dual-signature rotation, HA database/failover, multi-worker endpoint-specific concurrency, partitioning, broker migration only with measured bottleneck, UI, OpenAPI codegen, SDK, RLS defense-in-depth, multiple regions. No exactly-once promise.

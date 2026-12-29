@@ -1,5 +1,15 @@
 # Verification strategy
 
+## M25 checkout permissions
+
+On Windows NTFS use PowerShell 7.2 or later for
+`pwsh -NoProfile -File tests/laptop-acl.ps1`. The disposable fixture checks
+inherited permissions, protected state, unchanged sibling and parent,
+backup identity and digest, full DACL rollback and hard-link rejection.
+Keep the live tree separate. [The operator procedure](runbooks/WINDOWS-ACL.md)
+uses Audit for read-only verification. Run the M24 fixture as well to
+distinguish checkout and parent failures.
+
 ## M24 local release review
 
 Run `powershell.exe -NoProfile -NonInteractive -File tests/laptop-readiness.ps1`

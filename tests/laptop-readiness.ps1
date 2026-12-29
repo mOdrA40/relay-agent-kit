@@ -23,11 +23,11 @@ function New-ReviewFixture {
     }
     $fixture | ConvertTo-Json -Depth 8 | ConvertFrom-Json
 }
-function Assert-Review([string]$Reason,[scriptblock]$Change,[bool]$Trusted=$true,[bool]$Idle=$true,[bool]$Same=$true) {
+function Assert-Review([string]$Reason,[scriptblock]$Change,[bool]$Trusted=$true,[bool]$Idle=$true,[bool]$Same=$true,[bool]$ParentTrusted=$true) {
     $data = New-ReviewFixture
     & $Change $data
     $before = $data | ConvertTo-Json -Depth 8
-    $r = Get-RelayReview $data $project $now $Trusted $Idle $Same
+    $r = Get-RelayReview $data $project $now $Trusted $Idle $Same $ParentTrusted
     if (($data | ConvertTo-Json -Depth 8) -cne $before) { throw 'Mutated input' }
     if ($Reason) {
         if ($r.decision -ne 'NO-GO' -or $Reason -notin $r.blockers) { throw "Missed $Reason" }
@@ -38,6 +38,7 @@ Assert-Review '' {}
 Assert-Review '' {param($d) $d.days[0].alerts=1; $d.days[0].issues=@('engine_wait')}
 Assert-Review 'UNDER_7_DAYS' {param($d) $d.first++}
 Assert-Review 'CHECKOUT_ACL' {} $false
+Assert-Review 'PARENT_ACL' {} -ParentTrusted $false
 Assert-Review 'MAINTENANCE_OR_PENDING' {} $true $false
 Assert-Review 'VERSION_MISMATCH' {} $true $true $false
 Assert-Review 'NEED_FRESH_ONLINE_SAMPLE' {param($d) $d.mode='offline'}
@@ -68,7 +69,7 @@ foreach ($bad in 'project','missing','negative','future','reordered','invalid','
         duration { $d.days[0].active_s=2401 }
     }
     $rejected = $false
-    try { $null = Get-RelayReview $d $project $now $true $true $true } catch { $rejected = $true }
+    try { $null = Get-RelayReview $d $project $now $true $true $true $true } catch { $rejected = $true }
     if (!$rejected) { throw "Accepted $bad" }
 }
 Write-Output 'M24 review boundaries, blockers, privacy, invalid evidence and immutable input passed'

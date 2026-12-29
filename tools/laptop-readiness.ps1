@@ -1,24 +1,31 @@
 # Windows PowerShell 5.1. Read local evidence only. Never imports task code.
-function Test-RelayCodeAccess([string]$Root) {
+function Test-RelayCodeAccess([string]$Root, [switch]$Parent) {
     $trusted = @('S-1-5-18','S-1-5-32-544',[Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
     $write = [Security.AccessControl.FileSystemRights]'Write,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'
-    foreach ($name in '.', '..', '.git', 'relay.ps1', 'bin', 'bin/relay-laptop.exe',
+    $paths = '.', '.git', 'relay.ps1', 'bin', 'bin/relay-laptop.exe',
         'bin/relay-observe.exe', 'deploy', 'deploy/laptop', 'deploy/laptop/observe.ps1',
         'deploy/laptop/storage.ps1', 'deploy/local', 'deploy/local/relay.sh', 'tools',
-        'tools/laptop-readiness.ps1', 'tests/integration/soak.sh') {
+        'tools/laptop-readiness.ps1', 'tests/integration', 'tests/integration/soak.sh'
+    if ($Parent) {
+        # Even without DELETE_CHILD, DELETE on the parent can allow its own rename.
+        $paths = @('..')
+        $write = [Security.AccessControl.FileSystemRights]'Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'
+    }
+    foreach ($name in $paths) {
         $item = Get-Item -Force -LiteralPath (Join-Path $Root $name)
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
         $acl = Get-Acl -LiteralPath $item.FullName
         if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted) { return $false }
         foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+            if ($Parent -and ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
             if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trusted -and
-                ($rule.FileSystemRights -band $write)) { return $false }
+                (($rule.FileSystemRights -band $write) -or ([long]$rule.FileSystemRights -band 0x50000000))) { return $false }
         }
     }
     return $true
 }
 
-function Get-RelayReview($Data, [string]$Project, [long]$Now, [bool]$Trusted, [bool]$Idle, [bool]$SameVersion) {
+function Get-RelayReview($Data, [string]$Project, [long]$Now, [bool]$Trusted, [bool]$Idle, [bool]$SameVersion, [bool]$ParentTrusted) {
     Set-StrictMode -Version Latest
     if ($Project -cnotmatch '\Arelayinternal[0-9a-f]{20}\z' -or
         $Data.project -isnot [string] -or $Data.project -cne $Project) { throw 'Identity' }
@@ -32,6 +39,7 @@ function Get-RelayReview($Data, [string]$Project, [long]$Now, [bool]$Trusted, [b
         $Data.mode -isnot [string] -or $Data.probe_state -isnot [string]) { throw 'History' }
     $reasons = @()
     if (!$Trusted) { $reasons += 'CHECKOUT_ACL' }
+    if (!$ParentTrusted) { $reasons += 'PARENT_ACL' }
     if (!$SameVersion) { $reasons += 'VERSION_MISMATCH' }
     if (!$Idle) { $reasons += 'MAINTENANCE_OR_PENDING' }
     if ($Data.online_at - $Data.first -lt 7*86400) { $reasons += 'UNDER_7_DAYS' }
@@ -128,7 +136,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         foreach ($flag in 'lock','paused','applying','restoring','backup-due') {
             if (Test-Path -LiteralPath "$state/$flag") { $idle = $false }
         }
-        $result = Get-RelayReview $snapshot $project ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) (Test-RelayCodeAccess $root) $idle $same
+        $result = Get-RelayReview $snapshot $project ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) (Test-RelayCodeAccess $root) $idle $same (Test-RelayCodeAccess $root -Parent)
         $result | ConvertTo-Json -Depth 3
         if ($result.decision -eq 'NO-GO') { exit 1 }
     } catch {
